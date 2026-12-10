@@ -42,6 +42,7 @@ public class PlayerService extends Service {
     public final ArrayList<Track> list = new ArrayList<Track>();
     public int index = 0;
     public int version = 0;                 // naik setiap lagu/daftar berubah
+    public int nextIdx = 0;                 // lagu berikutnya (sudah dipilih, juga saat acak)
     public boolean shuffle = false, boost = false, prepared = false;
     public volatile byte[] wave = null;     // data gelombang untuk tampilan
 
@@ -149,6 +150,7 @@ public class PlayerService extends Service {
         if (cur != null) {
             for (int i = 0; i < list.size(); i++) if (list.get(i).uri.equals(cur)) { index = i; break; }
         }
+        computeNext();
         version++;
         save();
         if (mp == null && !list.isEmpty()) load(index, false);
@@ -161,6 +163,7 @@ public class PlayerService extends Service {
         if (list.isEmpty()) { clearAll(); return; }
         if (i < index) index--;
         if (index >= list.size()) index = 0;
+        computeNext();
         version++;
         save();
         if (was) load(index, wantPlay);
@@ -170,6 +173,7 @@ public class PlayerService extends Service {
         releasePlayer();
         list.clear();
         index = 0;
+        nextIdx = 0;
         wantPlay = false;
         version++;
         save();
@@ -182,6 +186,7 @@ public class PlayerService extends Service {
         if (list.isEmpty()) return;
         if (i < 0 || i >= list.size()) i = 0;
         index = i;
+        computeNext();
         version++;
         sp.edit().putInt("index", i).apply();
         releasePlayer();
@@ -240,9 +245,15 @@ public class PlayerService extends Service {
     }
 
     private void onEnd() {
-        if (shuffle && list.size() > 1) load(randomOther(), true);
+        if (shuffle && list.size() > 1) load(nextIdx, true);
         else if (index + 1 < list.size()) load(index + 1, true);
         else load(0, false);               // daftar selesai -> berhenti (PAUSE) di lagu pertama
+    }
+
+    private void computeNext() {
+        int n = list.size();
+        if (n == 0) { nextIdx = 0; return; }
+        nextIdx = (shuffle && n > 1) ? randomOther() : (index + 1) % n;
     }
 
     private int randomOther() {
@@ -314,8 +325,7 @@ public class PlayerService extends Service {
 
     public void next() {
         if (list.isEmpty()) return;
-        int n = (shuffle && list.size() > 1) ? randomOther() : (index + 1) % list.size();
-        load(n, true);
+        load(nextIdx, true);
     }
 
     public void prev() {
@@ -343,6 +353,7 @@ public class PlayerService extends Service {
     public void setShuffle(boolean b) {
         shuffle = b;
         sp.edit().putBoolean("shuffle", b).apply();
+        computeNext();
     }
 
     public void setBoost(boolean b) {

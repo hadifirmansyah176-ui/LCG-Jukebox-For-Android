@@ -16,7 +16,6 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.media.MediaExtractor;
@@ -37,12 +36,11 @@ import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -67,8 +65,9 @@ public class MainActivity extends Activity {
     VolView volView;
     Dot dotShuffle, dotBoost;
     SeekBar seek;
-    ListView listView;
-    Ad adapter;
+    LinearLayout listBox;
+    ScrollView scroll;
+    View timerIcon;
 
     // ================================================================ siklus hidup
 
@@ -176,7 +175,7 @@ public class MainActivity extends Activity {
                 refresh();
             }
         });
-        r.addView(t, new LinearLayout.LayoutParams(-2, -2));
+        r.addView(t, new LinearLayout.LayoutParams(dp(90), -2));
         r.addView(d, lp(dp(24), dp(24), 8, 0, 0, 0));
         return r;
     }
@@ -234,8 +233,12 @@ public class MainActivity extends Activity {
             iv.setImageResource(tid);
             iv.setPadding(dp(3), dp(3), dp(3), dp(3));
             tb.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+            timerIcon = iv;
+        } else {
+            timerIcon = new TimerIcon(this);
+            tb.addView(timerIcon, new FrameLayout.LayoutParams(-1, -1));
         }
-        tvTimer = txt(tid != 0 ? "" : "\u23F1", 12, true);
+        tvTimer = txt("", 12, true);
         tvTimer.setGravity(Gravity.CENTER);
         tb.addView(tvTimer, new FrameLayout.LayoutParams(-1, -1));
         tb.setOnClickListener(new View.OnClickListener() {
@@ -251,7 +254,9 @@ public class MainActivity extends Activity {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(10), dp(10), dp(10), dp(8));
-        root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
+        scroll = new ScrollView(this);
+        scroll.addView(body, new FrameLayout.LayoutParams(-1, -2));
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         // baris A: sisa waktu + gelombang
         LinearLayout rowA = new LinearLayout(this);
@@ -278,10 +283,14 @@ public class MainActivity extends Activity {
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
         mid.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
         tvVol = txt("0", 22, true);
-        mid.addView(tvVol);
-        mid.addView(toggleRow("ACAK", true), lp(-2, -2, 0, 4, 0, 0));
-        mid.addView(toggleRow("BOOST", false), lp(-2, -2, 0, 8, 0, 0));
+        tvVol.setGravity(Gravity.CENTER);
+        col.addView(tvVol, new LinearLayout.LayoutParams(dp(90), -2));
+        col.addView(toggleRow("ACAK", true), lp(-2, -2, 0, 4, 0, 0));
+        col.addView(toggleRow("BOOST", false), lp(-2, -2, 0, 8, 0, 0));
+        mid.addView(col, new LinearLayout.LayoutParams(-2, -2));
         rowB.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
 
         volView = new VolView(this);
@@ -346,36 +355,17 @@ public class MainActivity extends Activity {
         nx.addView(tvNext, new LinearLayout.LayoutParams(-1, -2));
         body.addView(nx, lp(-1, -2, 0, 0, 0, 0));
 
-        // daftar lagu
+        // daftar lagu: ditampilkan sepanjang jumlah lagu, halaman yang digulir
         tvHeader = txt("Daftar Lagu (0)", 15, true);
         body.addView(tvHeader, lp(-1, -2, 0, 10, 0, 4));
         FrameLayout lbox = new FrameLayout(this);
         lbox.setBackground(box(PANEL, NAVY, 10, 2));
         lbox.setPadding(dp(2), dp(2), dp(2), dp(2));
-        listView = new ListView(this);
-        listView.setDivider(new ColorDrawable(0xFFC5CCEC));
-        listView.setDividerHeight(dp(1));
-        adapter = new Ad();
-        listView.setAdapter(adapter);
-        listView.setOnItemClickListener(new android.widget.AdapterView.OnItemClickListener() {
-            @Override public void onItemClick(android.widget.AdapterView<?> p, View v, int pos, long id) {
-                if (s != null) s.load(pos, true);
-            }
-        });
-        listView.setOnItemLongClickListener(new android.widget.AdapterView.OnItemLongClickListener() {
-            @Override public boolean onItemLongClick(android.widget.AdapterView<?> p, View v, final int pos, long id) {
-                if (s == null) return true;
-                new AlertDialog.Builder(MainActivity.this)
-                        .setMessage("Hapus lagu ini dari daftar?\n(file asli tidak dihapus)")
-                        .setPositiveButton("Hapus", new android.content.DialogInterface.OnClickListener() {
-                            @Override public void onClick(android.content.DialogInterface d, int w) { s.removeAt(pos); }
-                        })
-                        .setNegativeButton("Batal", null).show();
-                return true;
-            }
-        });
-        lbox.addView(listView, new FrameLayout.LayoutParams(-1, -1));
-        body.addView(lbox, new LinearLayout.LayoutParams(-1, 0, 1f));
+        listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        listBox.setBackgroundColor(0xFFC5CCEC);
+        lbox.addView(listBox, new FrameLayout.LayoutParams(-1, -2));
+        body.addView(lbox, new LinearLayout.LayoutParams(-1, -2));
 
         // ---- bar bawah
         LinearLayout bottom = new LinearLayout(this);
@@ -421,7 +411,7 @@ public class MainActivity extends Activity {
         if (s.version != lastVersion) {
             lastVersion = s.version;
             onTrackChanged();
-            adapter.notifyDataSetChanged();
+            refreshRows();
         }
         btnPlay.setText(s.isPlaying() ? "\u275A\u275A" : "\u25BA");
         int d = s.dur(), p = s.pos();
@@ -438,8 +428,8 @@ public class MainActivity extends Activity {
         dotShuffle.setOn(s.shuffle);
         dotBoost.setOn(s.boost);
         long left = s.sleepLeft();
-        if (left > 0) tvTimer.setText(fmt((int) left));
-        else tvTimer.setText(getResources().getIdentifier("ikon_timer", "drawable", getPackageName()) != 0 ? "" : "\u23F1");
+        tvTimer.setText(left > 0 ? fmt((int) left) : "");
+        timerIcon.setVisibility(left > 0 ? View.INVISIBLE : View.VISIBLE);
     }
 
     void setLabel(TextView tv, String label, String val) {
@@ -470,12 +460,11 @@ public class MainActivity extends Activity {
         }
         final PlayerService.Track t = s.list.get(s.index);
         tvTrack.setText("Track: " + (s.index + 1) + "/" + n);
-        tvNext.setText(s.shuffle ? "(acak)" : s.list.get((s.index + 1) % n).name);
+        tvNext.setText(s.list.get(s.nextIdx < n ? s.nextIdx : 0).name);
         setLabel(tvArtist, "Artist: ", "-");
         setLabel(tvTitle, "Title: ", t.name);
         tvBitrate.setText("");
         art.setImageDrawable(null);
-        listView.setSelection(Math.max(0, s.index - 2));
 
         final int ver = s.version;
         new Thread(new Runnable() {
@@ -541,27 +530,44 @@ public class MainActivity extends Activity {
 
     // ================================================================ daftar lagu (adapter)
 
-    class Ad extends BaseAdapter {
-        @Override public int getCount() { return s == null ? 0 : s.list.size(); }
-        @Override public Object getItem(int i) { return i; }
-        @Override public long getItemId(int i) { return i; }
-        @Override public View getView(int pos, View cv, ViewGroup parent) {
-            TextView t;
-            if (cv instanceof TextView) t = (TextView) cv;
-            else {
-                t = new TextView(MainActivity.this);
-                t.setTextSize(15);
-                t.setSingleLine(true);
-                t.setEllipsize(TextUtils.TruncateAt.END);
-                t.setGravity(Gravity.CENTER_VERTICAL);
-                t.setPadding(dp(14), 0, dp(10), 0);
-                t.setLayoutParams(new ListView.LayoutParams(-1, dp(48)));
+    TextView mkRow(final int pos) {
+        TextView t = new TextView(this);
+        t.setTextSize(15);
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setPadding(dp(14), 0, dp(10), 0);
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (s != null) s.load(pos, true); }
+        });
+        t.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                if (s == null) return true;
+                new AlertDialog.Builder(MainActivity.this)
+                        .setMessage("Hapus lagu ini dari daftar?\n(file asli tidak dihapus)")
+                        .setPositiveButton("Hapus", new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int w) { s.removeAt(pos); }
+                        })
+                        .setNegativeButton("Batal", null).show();
+                return true;
             }
-            boolean cur = s != null && pos == s.index;
-            t.setText((pos + 1) + ". " + s.list.get(pos).name);
+        });
+        return t;
+    }
+
+    void refreshRows() {
+        int n = s.list.size();
+        while (listBox.getChildCount() > n) listBox.removeViewAt(listBox.getChildCount() - 1);
+        while (listBox.getChildCount() < n) {
+            int i = listBox.getChildCount();
+            listBox.addView(mkRow(i), lp(-1, dp(48), 0, 0, 0, 1));
+        }
+        for (int i = 0; i < n; i++) {
+            TextView t = (TextView) listBox.getChildAt(i);
+            boolean cur = (i == s.index);
+            t.setText((i + 1) + ". " + s.list.get(i).name);
             t.setBackgroundColor(cur ? NAVY : 0xFFE9ECFB);
             t.setTextColor(cur ? Color.WHITE : NAVY);
-            return t;
         }
     }
 
@@ -787,6 +793,28 @@ public class MainActivity extends Activity {
                 if (i == 0) p.moveTo(x, y); else p.lineTo(x, y);
             }
             c.drawPath(p, line);
+        }
+    }
+
+    static class TimerIcon extends View {
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        TimerIcon(Context c) { super(c); }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), hh = getHeight(), m = Math.min(w, hh);
+            float cx = w / 2f, cy = hh / 2f + m * 0.07f, r = m * 0.30f, sw = m * 0.075f;
+            p.setColor(NAVY);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(sw);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            c.drawCircle(cx, cy, r, p);
+            c.drawLine(cx, cy - r, cx, cy - r - m * 0.09f, p);                       // batang atas
+            c.drawLine(cx - m * 0.10f, cy - r - m * 0.10f, cx + m * 0.10f, cy - r - m * 0.10f, p); // tombol atas
+            c.drawLine(cx + r * 0.72f, cy - r * 0.72f, cx + r * 0.95f, cy - r * 0.95f, p);        // tombol samping
+            c.drawLine(cx, cy, cx + r * 0.50f, cy - r * 0.45f, p);                   // jarum
+            p.setStyle(Paint.Style.FILL);
+            c.drawCircle(cx, cy, sw * 0.8f, p);
         }
     }
 
