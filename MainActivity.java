@@ -244,9 +244,8 @@ public class MainActivity extends Activity {
             timerIcon = new TimerIcon(this);
             tb.addView(timerIcon, new FrameLayout.LayoutParams(-1, -1));
         }
-        tvTimer = txt("", 12, true);
-        tvTimer.setGravity(Gravity.CENTER);
-        tb.addView(tvTimer, new FrameLayout.LayoutParams(-1, -1));
+        tvTimer = txt("", 18, true);
+        tvTimer.setTextColor(Color.WHITE);
         tb.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { timerDialog(); }
         });
@@ -254,6 +253,10 @@ public class MainActivity extends Activity {
                 Gravity.END | Gravity.CENTER_VERTICAL);
         tlp.rightMargin = dp(8);
         bar.addView(tb, tlp);
+        // sisa waktu timer tampil di bar judul, di kiri ikon timer
+        FrameLayout.LayoutParams xl = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
+        xl.rightMargin = dp(8 + 44 + 12);
+        bar.addView(tvTimer, xl);
         root.addView(bar, new LinearLayout.LayoutParams(-1, dp(50)));
 
         // ---- isi
@@ -444,7 +447,6 @@ public class MainActivity extends Activity {
         dotBoost.setOn(s.boost);
         long left = s.sleepLeft();
         tvTimer.setText(left > 0 ? fmt((int) left) : "");
-        timerIcon.setVisibility(left > 0 ? View.INVISIBLE : View.VISIBLE);
     }
 
     void setLabel(TextView tv, String label, String val) {

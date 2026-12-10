@@ -298,7 +298,7 @@ public class PlayerService extends Service {
         try {
             if (enhancer != null) enhancer.release();
             enhancer = new LoudnessEnhancer(mp.getAudioSessionId());
-            enhancer.setTargetGain(boost ? 1000 : 0);
+            enhancer.setTargetGain(boost ? 1400 : 0);   // 1400 mB = +14 dB = sekitar 500%
             enhancer.setEnabled(boost);
         } catch (Throwable t) { enhancer = null; }
         try {
@@ -391,7 +391,7 @@ public class PlayerService extends Service {
         boost = b;
         sp.edit().putBoolean("boost", b).apply();
         try {
-            if (enhancer != null) { enhancer.setTargetGain(b ? 1000 : 0); enhancer.setEnabled(b); }
+            if (enhancer != null) { enhancer.setTargetGain(b ? 1400 : 0); enhancer.setEnabled(b); }
         } catch (Throwable t) { }
     }
 
