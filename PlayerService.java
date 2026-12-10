@@ -11,9 +11,15 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
+import android.media.MediaMetadata;
+import android.media.MediaMetadataRetriever;
 import android.media.MediaPlayer;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.media.audiofx.LoudnessEnhancer;
 import android.media.audiofx.Visualizer;
 import android.net.Uri;
@@ -56,6 +62,10 @@ public class PlayerService extends Service {
     private boolean wantPlay = false, fg = false, resumeOnGain = false;
     private int errCount = 0;
     private long sleepEnd = 0;
+    private MediaSession session;
+    private String metaTitle, metaArtist;
+    private Bitmap metaArt;
+    private int loadId = 0;
 
     private final Runnable sleepRun = new Runnable() {
         @Override public void run() { sleepEnd = 0; pause(); }
@@ -92,12 +102,29 @@ public class PlayerService extends Service {
             NotificationChannel ch = new NotificationChannel("lcg", "Pemutar musik", NotificationManager.IMPORTANCE_LOW);
             ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(ch);
         }
+        session = new MediaSession(this, "LCGJukebox");
+        session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        session.setCallback(new MediaSession.Callback() {
+            @Override public void onPlay() { if (!isPlaying()) toggle(); }
+            @Override public void onPause() { pause(); }
+            @Override public void onStop() { pause(); }
+            @Override public void onSkipToNext() { next(); }
+            @Override public void onSkipToPrevious() { prev(); }
+            @Override public void onSeekTo(long pos) { seekTo((int) pos); }
+        });
+        session.setActive(true);
         try { registerReceiver(noisy, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)); } catch (Throwable t) { }
         loadList();
         if (!list.isEmpty()) load(index, false);
     }
 
-    @Override public int onStartCommand(Intent i, int f, int id) { return START_NOT_STICKY; }
+    @Override public int onStartCommand(Intent i, int f, int id) {
+        String a = (i == null) ? null : i.getAction();
+        if ("lcg.PREV".equals(a)) prev();
+        else if ("lcg.NEXT".equals(a)) next();
+        else if ("lcg.TOGGLE".equals(a)) toggle();
+        return START_NOT_STICKY;
+    }
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -112,6 +139,7 @@ public class PlayerService extends Service {
         try { unregisterReceiver(noisy); } catch (Throwable t) { }
         try { am.abandonAudioFocus(focus); } catch (Throwable t) { }
         try { stopForeground(true); } catch (Throwable t) { }
+        try { session.setActive(false); session.release(); } catch (Throwable t) { }
         super.onDestroy();
     }
 
@@ -187,6 +215,8 @@ public class PlayerService extends Service {
         if (i < 0 || i >= list.size()) i = 0;
         index = i;
         computeNext();
+        metaTitle = null; metaArtist = null; metaArt = null;
+        fetchMeta(list.get(i).uri, ++loadId);
         version++;
         sp.edit().putInt("index", i).apply();
         releasePlayer();
@@ -336,6 +366,7 @@ public class PlayerService extends Service {
 
     public void seekTo(int ms) {
         try { if (mp != null && prepared) mp.seekTo(ms); } catch (Throwable t) { }
+        updateSession();
     }
 
     public boolean isPlaying() {
@@ -379,23 +410,104 @@ public class PlayerService extends Service {
 
     // ---------------------------------------------------------------- notifikasi
 
+    private void fetchMeta(final String uri, final int id) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String t = null, a = null;
+                Bitmap bm = null;
+                MediaMetadataRetriever r = new MediaMetadataRetriever();
+                try {
+                    r.setDataSource(getApplicationContext(), Uri.parse(uri));
+                    t = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
+                    a = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST);
+                    byte[] pic = r.getEmbeddedPicture();
+                    if (pic != null) {
+                        BitmapFactory.Options o = new BitmapFactory.Options();
+                        o.inJustDecodeBounds = true;
+                        BitmapFactory.decodeByteArray(pic, 0, pic.length, o);
+                        int ss = 1;
+                        while (Math.max(o.outWidth, o.outHeight) / ss > 300) ss *= 2;
+                        BitmapFactory.Options o2 = new BitmapFactory.Options();
+                        o2.inSampleSize = ss;
+                        bm = BitmapFactory.decodeByteArray(pic, 0, pic.length, o2);
+                    }
+                } catch (Throwable e) {
+                } finally {
+                    try { r.release(); } catch (Throwable e) { }
+                }
+                final String ft = t, fa = a;
+                final Bitmap fb = bm;
+                h.post(new Runnable() {
+                    @Override public void run() {
+                        if (id != loadId) return;
+                        metaTitle = ft; metaArtist = fa; metaArt = fb;
+                        notifyState();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private String displayTitle() {
+        if (metaTitle != null && metaTitle.trim().length() > 0) return metaTitle;
+        if (list.isEmpty() || index >= list.size()) return "LCG Jukebox";
+        return list.get(index).name;
+    }
+
+    private void updateSession() {
+        if (session == null) return;
+        try {
+            MediaMetadata.Builder mb = new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, displayTitle())
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, metaArtist != null ? metaArtist : "")
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, dur());
+            if (metaArt != null) mb.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, metaArt);
+            session.setMetadata(mb.build());
+            int st = list.isEmpty() ? PlaybackState.STATE_NONE
+                    : (isPlaying() ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED);
+            long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
+                    | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                    | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP;
+            session.setPlaybackState(new PlaybackState.Builder()
+                    .setActions(actions).setState(st, pos(), isPlaying() ? 1f : 0f).build());
+        } catch (Throwable t) { }
+    }
+
+    private PendingIntent act(String action, int code) {
+        Intent i = new Intent(this, PlayerService.class);
+        i.setAction(action);
+        return PendingIntent.getService(this, code, i,
+                PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
+    }
+
     private Notification buildNotif() {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, "lcg") : new Notification.Builder(this);
-        String t = (list.isEmpty() || index >= list.size()) ? "LCG Jukebox" : list.get(index).name;
         Intent open = new Intent(this, MainActivity.class);
         open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(this, 0, open,
                 Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+        boolean pl = isPlaying();
         b.setSmallIcon(android.R.drawable.ic_media_play)
-         .setContentTitle("LCG Jukebox")
-         .setContentText(t)
+         .setContentTitle(displayTitle())
+         .setContentText((metaArtist != null && metaArtist.trim().length() > 0) ? metaArtist : "LCG Jukebox")
          .setContentIntent(pi)
-         .setOngoing(isPlaying());
+         .setOngoing(pl)
+         .setShowWhen(false)
+         .setVisibility(Notification.VISIBILITY_PUBLIC);
+        if (metaArt != null) b.setLargeIcon(metaArt);
+        b.addAction(android.R.drawable.ic_media_previous, "Sebelumnya", act("lcg.PREV", 1));
+        b.addAction(pl ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
+                pl ? "Jeda" : "Putar", act("lcg.TOGGLE", 2));
+        b.addAction(android.R.drawable.ic_media_next, "Berikutnya", act("lcg.NEXT", 3));
+        b.setStyle(new Notification.MediaStyle()
+                .setMediaSession(session.getSessionToken())
+                .setShowActionsInCompactView(0, 1, 2));
         return b.build();
     }
 
     private void notifyState() {
+        updateSession();
         try {
             if (isPlaying()) {
                 startForeground(1, buildNotif());
