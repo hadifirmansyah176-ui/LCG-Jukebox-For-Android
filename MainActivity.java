@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
+import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -28,6 +29,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.DocumentsContract;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.text.InputType;
 import android.text.SpannableStringBuilder;
@@ -591,7 +593,7 @@ public class MainActivity extends Activity {
     // ================================================================ menu & dialog
 
     void menuDialog() {
-        final String[] it = {"Tambah lagu", "Tambah folder", "Timer pemutaran", "Hapus semua lagu", "Tentang"};
+        final String[] it = {"Tambah lagu", "Tambah folder", "Cari semua lagu di HP", "Timer pemutaran", "Hapus semua lagu", "Tentang"};
         new AlertDialog.Builder(this).setTitle("Menu").setItems(it, new android.content.DialogInterface.OnClickListener() {
             @Override public void onClick(android.content.DialogInterface d, int w) {
                 if (w == 0) {
@@ -606,8 +608,10 @@ public class MainActivity extends Activity {
                     i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                     startActivityForResult(i, 2);
                 } else if (w == 2) {
-                    timerDialog();
+                    scanAllWithPermission();
                 } else if (w == 3) {
+                    timerDialog();
+                } else if (w == 4) {
                     new AlertDialog.Builder(MainActivity.this)
                             .setMessage("Hapus semua lagu dari daftar?\n(file asli tidak dihapus)")
                             .setPositiveButton("Hapus", new android.content.DialogInterface.OnClickListener() {
@@ -617,8 +621,8 @@ public class MainActivity extends Activity {
                             }).setNegativeButton("Batal", null).show();
                 } else {
                     new AlertDialog.Builder(MainActivity.this)
-                            .setTitle("LCG Jukebox")
-                            .setMessage("Hiburan pribadi tidak dijual belikan\nby. Anonim 11/2026\nAbang R.\n\nVersi saat ini : V2.0")
+                            .setTitle("LCG Jukebox Extended")
+                            .setMessage("Aplikasi ini hanya untuk Hiburan\npribadi tidak dijual belikan.\nBy. Anonim 11/2026\nAbang R\n\nVersi saat ini : V2.0")
                             .setPositiveButton("OK", null).show();
                 }
             }
@@ -659,6 +663,67 @@ public class MainActivity extends Activity {
         h.removeCallbacks(waveTick);
         stopService(new Intent(this, PlayerService.class));
         finish();
+    }
+
+    // ================================================================ cari semua mp3 di HP
+
+    void scanAllWithPermission() {
+        String perm = Build.VERSION.SDK_INT >= 33 ? "android.permission.READ_MEDIA_AUDIO"
+                : Manifest.permission.READ_EXTERNAL_STORAGE;
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{perm}, 2);
+            return;
+        }
+        scanAll();
+    }
+
+    @Override public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req == 2) {
+            if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) scanAll();
+            else toast("Izin akses musik ditolak");
+        }
+    }
+
+    void scanAll() {
+        toast("Mencari semua lagu mp3\u2026");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final ArrayList<PlayerService.Track> tr = new ArrayList<PlayerService.Track>();
+                Cursor c = null;
+                try {
+                    Uri base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+                    c = getContentResolver().query(base, new String[]{
+                            MediaStore.Audio.Media._ID,
+                            MediaStore.Audio.Media.DISPLAY_NAME,
+                            MediaStore.Audio.Media.TITLE,
+                            MediaStore.Audio.Media.ARTIST},
+                            "(" + MediaStore.Audio.Media.DISPLAY_NAME + " LIKE ? OR "
+                                    + MediaStore.Audio.Media.MIME_TYPE + " = ?)",
+                            new String[]{"%.mp3", "audio/mpeg"}, null);
+                    while (c != null && c.moveToNext()) {
+                        long id = c.getLong(0);
+                        String file = c.getString(1), title = c.getString(2), artist = c.getString(3);
+                        String nm = (title != null && title.trim().length() > 0) ? title.trim() : file;
+                        if (nm == null) nm = "lagu";
+                        if (title != null && title.trim().length() > 0 && artist != null
+                                && artist.trim().length() > 0 && !artist.contains("<unknown>"))
+                            nm = nm + " \u2014 " + artist.trim();
+                        tr.add(new PlayerService.Track(ContentUris.withAppendedId(base, id).toString(), nm));
+                    }
+                } catch (Exception e) {
+                } finally {
+                    if (c != null) c.close();
+                }
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        PlayerService sv = PlayerService.inst;
+                        if (sv != null) sv.addTracks(tr);
+                        toast(tr.size() + " lagu mp3 ditemukan");
+                    }
+                });
+            }
+        }).start();
     }
 
     // ================================================================ tambah lagu / folder
