@@ -252,25 +252,23 @@ public class MainActivity extends Activity {
                 Gravity.END | Gravity.CENTER_VERTICAL);
         tlp.rightMargin = dp(8);
         bar.addView(tb, tlp);
-        root.addView(bar, new LinearLayout.LayoutParams(-1, dp(56)));
+        root.addView(bar, new LinearLayout.LayoutParams(-1, dp(50)));
 
         // ---- isi
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(10), dp(10), dp(10), dp(8));
-        scroll = new ScrollView(this);
-        scroll.addView(body, new FrameLayout.LayoutParams(-1, -2));
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        body.setPadding(dp(10), dp(8), dp(10), dp(6));
+        root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         // baris A: sisa waktu + gelombang
         LinearLayout rowA = new LinearLayout(this);
         tvTime = txt("-0:00", 20, true);
         tvTime.setGravity(Gravity.CENTER);
         tvTime.setBackground(box(PANEL, NAVY, 12, 2));
-        rowA.addView(tvTime, new LinearLayout.LayoutParams(0, dp(46), 0.43f));
+        rowA.addView(tvTime, new LinearLayout.LayoutParams(0, dp(40), 0.43f));
         waveView = new WaveView(this);
         waveView.setBackground(box(0xFF22328A, NAVY, 12, 2));
-        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(0, dp(46), 0.57f);
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(0, dp(40), 0.57f);
         wl.leftMargin = dp(10);
         rowA.addView(waveView, wl);
         body.addView(rowA, lp(-1, -2, 0, 0, 0, 8));
@@ -282,7 +280,7 @@ public class MainActivity extends Activity {
         art.setScaleType(ImageView.ScaleType.FIT_CENTER);
         art.setPadding(dp(3), dp(3), dp(3), dp(3));
         art.setBackground(box(0xFF5C6BC0, NAVY, 12, 2));
-        rowB.addView(art, new LinearLayout.LayoutParams(dp(90), dp(88)));
+        rowB.addView(art, new LinearLayout.LayoutParams(dp(84), dp(80)));
 
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
@@ -298,19 +296,19 @@ public class MainActivity extends Activity {
         rowB.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
 
         volView = new VolView(this);
-        rowB.addView(volView, new LinearLayout.LayoutParams(dp(34), dp(86)));
+        rowB.addView(volView, new LinearLayout.LayoutParams(dp(34), dp(80)));
 
         LinearLayout vb = new LinearLayout(this);
         vb.setOrientation(LinearLayout.VERTICAL);
-        vb.addView(volButton(true), new LinearLayout.LayoutParams(dp(44), dp(44)));
-        vb.addView(volButton(false), lp(dp(44), dp(44), 0, 10, 0, 0));
+        vb.addView(volButton(true), new LinearLayout.LayoutParams(dp(38), dp(38)));
+        vb.addView(volButton(false), lp(dp(38), dp(38), 0, 4, 0, 0));
         rowB.addView(vb, lp(-2, -2, 8, 0, 0, 0));
         body.addView(rowB, lp(-1, -2, 0, 0, 0, 8));
 
         // info lagu
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
-        info.setPadding(dp(12), dp(6), dp(12), dp(8));
+        info.setPadding(dp(12), dp(4), dp(12), dp(6));
         info.setBackground(box(PANEL, NAVY, 12, 2));
         tvBitrate = txt("", 12, false);
         tvBitrate.setGravity(Gravity.END);
@@ -344,7 +342,7 @@ public class MainActivity extends Activity {
         // berikutnya
         LinearLayout nx = new LinearLayout(this);
         nx.setOrientation(LinearLayout.VERTICAL);
-        nx.setPadding(dp(12), dp(6), dp(12), dp(8));
+        nx.setPadding(dp(12), dp(4), dp(12), dp(6));
         nx.setBackground(box(PANEL, NAVY, 12, 2));
         LinearLayout nxTop = new LinearLayout(this);
         TextView nl = txt("Next:", 14, false);
@@ -361,7 +359,7 @@ public class MainActivity extends Activity {
 
         // daftar lagu: ditampilkan sepanjang jumlah lagu, halaman yang digulir
         tvHeader = txt("Daftar Lagu (0)", 15, true);
-        body.addView(tvHeader, lp(-1, -2, 0, 10, 0, 4));
+        body.addView(tvHeader, lp(-1, -2, 0, 6, 0, 3));
         lbox = new FrameLayout(this);
         lbox.setBackground(box(NAVY, NAVY, 14, 2));
         lbox.setPadding(dp(5), dp(5), dp(5), dp(5));
@@ -378,17 +376,9 @@ public class MainActivity extends Activity {
         });
         listScroll.setClipToOutline(true);
         listScroll.addView(listBox, new FrameLayout.LayoutParams(-1, -2));
-        // saat daftar disentuh, yang bergerak hanya isi daftar (halaman tidak ikut)
-        listScroll.setOnTouchListener(new View.OnTouchListener() {
-            @Override public boolean onTouch(View v, MotionEvent e) {
-                int a = e.getActionMasked();
-                if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE)
-                    v.getParent().requestDisallowInterceptTouchEvent(true);
-                return false;
-            }
-        });
         lbox.addView(listScroll, new FrameLayout.LayoutParams(-1, -1));
-        body.addView(lbox, new LinearLayout.LayoutParams(-1, dp(353)));
+        lbox.setMinimumHeight(dp(110));
+        body.addView(lbox, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         // ---- bar bawah
         LinearLayout bottom = new LinearLayout(this);
@@ -555,7 +545,7 @@ public class MainActivity extends Activity {
 
     TextView mkRow(final int pos) {
         TextView t = new TextView(this);
-        t.setTextSize(15);
+        t.setTextSize(13);
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
         t.setGravity(Gravity.CENTER_VERTICAL);
@@ -583,7 +573,7 @@ public class MainActivity extends Activity {
         while (listBox.getChildCount() > n) listBox.removeViewAt(listBox.getChildCount() - 1);
         while (listBox.getChildCount() < n) {
             int i = listBox.getChildCount();
-            listBox.addView(mkRow(i), lp(-1, dp(48), 0, 0, 0, 1));
+            listBox.addView(mkRow(i), lp(-1, dp(34), 0, 0, 0, 1));
         }
         for (int i = 0; i < n; i++) {
             TextView t = (TextView) listBox.getChildAt(i);
@@ -592,12 +582,7 @@ public class MainActivity extends Activity {
             t.setBackgroundColor(cur ? NAVY : 0xFFE9ECFB);
             t.setTextColor(cur ? Color.WHITE : NAVY);
         }
-        // tinggi kotak daftar: maksimal 7 baris, selebihnya digeser
-        int rows = Math.min(Math.max(n, 1), 7);
-        ViewGroup.LayoutParams lpp = lbox.getLayoutParams();
-        int hgt = dp(rows * 49 + 10);
-        if (lpp.height != hgt) { lpp.height = hgt; lbox.setLayoutParams(lpp); }
-        final int y = Math.max(0, s.index - 2) * dp(49);
+        final int y = Math.max(0, s.index - 2) * dp(35);
         listScroll.post(new Runnable() {
             @Override public void run() { listScroll.scrollTo(0, y); }
         });
