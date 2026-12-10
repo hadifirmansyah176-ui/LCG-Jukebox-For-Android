@@ -2,7 +2,7 @@
 # Menyusun proyek Gradle dari file datar, dipanggil oleh build.yml
 set -e
 P=build-app
-J=$P/app/src/main/java/com/musikH/lcgjukebos
+J=$P/app/src/main/java/com/musikH/lcgjukebox
 R=$P/app/src/main/res/drawable
 rm -rf $P
 mkdir -p $J $R
@@ -22,9 +22,10 @@ ICON=""
 if conv logo ic_launcher 192x192 || conv download ic_launcher 192x192; then
   ICON='android:icon="@drawable/ic_launcher"'
 fi
-conv vol_up vol_up 128x128 || true
-conv vol_down vol_down 128x128 || true
-conv ikon_timer ikon_timer 128x128 || true
+# ikon PNG transparan disalin apa adanya (tanpa diubah) agar tidak ada tepi putih
+for n in vol_up vol_down ikon_timer; do
+  if [ -f "$n.png" ]; then cp "$n.png" "$R/$n.png"; else conv "$n" "$n" 128x128 || true; fi
+done
 
 cat > $P/settings.gradle <<'EOF'
 pluginManagement {
@@ -53,10 +54,10 @@ plugins {
     id 'com.android.application'
 }
 android {
-    namespace 'com.musikH.lcgjukebos'
+    namespace 'com.musikH.lcgjukebox'
     compileSdk 34
     defaultConfig {
-        applicationId 'com.musikH.lcgjukebos'
+        applicationId 'com.musikH.lcgjukebox'
         minSdk 21
         targetSdk 34
         versionCode 20

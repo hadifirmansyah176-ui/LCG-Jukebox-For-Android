@@ -1,4 +1,4 @@
-package com.musikH.lcgjukebos;
+package com.musikH.lcgjukebox;
 
 import android.Manifest;
 import android.app.Activity;
@@ -34,6 +34,7 @@ import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.style.StyleSpan;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
@@ -66,7 +67,8 @@ public class MainActivity extends Activity {
     Dot dotShuffle, dotBoost;
     SeekBar seek;
     LinearLayout listBox;
-    ScrollView scroll;
+    ScrollView scroll, listScroll;
+    FrameLayout lbox;
     View timerIcon;
 
     // ================================================================ siklus hidup
@@ -358,14 +360,35 @@ public class MainActivity extends Activity {
         // daftar lagu: ditampilkan sepanjang jumlah lagu, halaman yang digulir
         tvHeader = txt("Daftar Lagu (0)", 15, true);
         body.addView(tvHeader, lp(-1, -2, 0, 10, 0, 4));
-        FrameLayout lbox = new FrameLayout(this);
+        lbox = new FrameLayout(this);
         lbox.setBackground(box(PANEL, NAVY, 10, 2));
         lbox.setPadding(dp(2), dp(2), dp(2), dp(2));
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
         listBox.setBackgroundColor(0xFFC5CCEC);
-        lbox.addView(listBox, new FrameLayout.LayoutParams(-1, -2));
-        body.addView(lbox, new LinearLayout.LayoutParams(-1, -2));
+        listScroll = new ScrollView(this);
+        listScroll.setVerticalScrollBarEnabled(true);
+        listScroll.addView(listBox, new FrameLayout.LayoutParams(-1, -2));
+        // daftar bisa digeser sendiri; di ujung atas/bawah geseran diteruskan ke halaman
+        listScroll.setOnTouchListener(new View.OnTouchListener() {
+            float lastY;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) {
+                    lastY = e.getY();
+                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                } else if (a == MotionEvent.ACTION_MOVE) {
+                    float dy = e.getY() - lastY;
+                    lastY = e.getY();
+                    boolean atTop = !v.canScrollVertically(-1), atBottom = !v.canScrollVertically(1);
+                    boolean handOff = (dy > 0 && atTop) || (dy < 0 && atBottom);
+                    v.getParent().requestDisallowInterceptTouchEvent(!handOff);
+                }
+                return false;
+            }
+        });
+        lbox.addView(listScroll, new FrameLayout.LayoutParams(-1, -1));
+        body.addView(lbox, new LinearLayout.LayoutParams(-1, dp(350)));
 
         // ---- bar bawah
         LinearLayout bottom = new LinearLayout(this);
@@ -569,6 +592,15 @@ public class MainActivity extends Activity {
             t.setBackgroundColor(cur ? NAVY : 0xFFE9ECFB);
             t.setTextColor(cur ? Color.WHITE : NAVY);
         }
+        // tinggi kotak daftar: maksimal 7 baris, selebihnya digeser
+        int rows = Math.min(Math.max(n, 1), 7);
+        ViewGroup.LayoutParams lpp = lbox.getLayoutParams();
+        int hgt = dp(rows * 49 + 3);
+        if (lpp.height != hgt) { lpp.height = hgt; lbox.setLayoutParams(lpp); }
+        final int y = Math.max(0, s.index - 2) * dp(49);
+        listScroll.post(new Runnable() {
+            @Override public void run() { listScroll.scrollTo(0, y); }
+        });
     }
 
     // ================================================================ menu & dialog
