@@ -64,7 +64,8 @@ public class MainActivity extends Activity {
     final Handler h = new Handler(Looper.getMainLooper());
     AudioManager am;
 
-    TextView tvTime, tvVol, tvBitrate, tvArtist, tvTitle, tvNext, tvTrack, tvHeader, tvTimer, btnPlay;
+    TextView tvTime, tvVol, tvBitrate, tvArtist, tvTitle, tvNext, tvTrack, tvHeader, tvTimer;
+    TransportIcon btnPlay;
     ImageView art;
     WaveView waveView;
     VolView volView;
@@ -392,16 +393,21 @@ public class MainActivity extends Activity {
         bottom.addView(barBtn("Menu", new View.OnClickListener() {
             @Override public void onClick(View v) { menuDialog(); }
         }), new LinearLayout.LayoutParams(0, -1, 1.35f));
-        bottom.addView(barBtn("|\u25C4", new View.OnClickListener() {
+        TransportIcon ib = new TransportIcon(this, TransportIcon.PREV);
+        ib.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { if (s != null) s.prev(); }
-        }), new LinearLayout.LayoutParams(0, -1, 1f));
-        btnPlay = barBtn("\u25BA", new View.OnClickListener() {
+        });
+        bottom.addView(ib, new LinearLayout.LayoutParams(0, -1, 1f));
+        btnPlay = new TransportIcon(this, TransportIcon.PLAY);
+        btnPlay.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { if (s != null) s.toggle(); }
         });
         bottom.addView(btnPlay, new LinearLayout.LayoutParams(0, -1, 1f));
-        bottom.addView(barBtn("\u25BA|", new View.OnClickListener() {
+        TransportIcon in = new TransportIcon(this, TransportIcon.NEXT);
+        in.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { if (s != null) s.next(); }
-        }), new LinearLayout.LayoutParams(0, -1, 1f));
+        });
+        bottom.addView(in, new LinearLayout.LayoutParams(0, -1, 1f));
         bottom.addView(barBtn("Exit", new View.OnClickListener() {
             @Override public void onClick(View v) { exitApp(); }
         }), new LinearLayout.LayoutParams(0, -1, 1.35f));
@@ -431,7 +437,7 @@ public class MainActivity extends Activity {
             onTrackChanged();
             refreshRows();
         }
-        btnPlay.setText(s.isPlaying() ? "\u275A\u275A" : "\u25BA");
+        btnPlay.setType(s.isPlaying() ? TransportIcon.PAUSE : TransportIcon.PLAY);
         int d = s.dur(), p = s.pos();
         if (!dragging) {
             seek.setMax(Math.max(d, 1));
@@ -877,6 +883,60 @@ public class MainActivity extends Activity {
                 if (i == 0) p.moveTo(x, y); else p.lineTo(x, y);
             }
             c.drawPath(p, line);
+        }
+    }
+
+    // tombol kendali putih seperti gambar: sebelumnya, putar, jeda, berikutnya
+    static class TransportIcon extends View {
+        static final int PREV = 0, PLAY = 1, PAUSE = 2, NEXT = 3;
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        int type;
+
+        TransportIcon(Context c, int t) {
+            super(c);
+            type = t;
+            p.setColor(Color.WHITE);
+            p.setStyle(Paint.Style.FILL);
+        }
+
+        void setType(int t) {
+            if (t != type) { type = t; invalidate(); }
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), hh = getHeight();
+            float H = Math.min(w, hh) * 0.42f;
+            float cx = w / 2f, cy = hh / 2f;
+            Path path = new Path();
+            if (type == PREV || type == NEXT) {
+                float bw = 0.17f * H, gap = 0.07f * H, tw = 0.62f * H, total = bw + gap + tw;
+                float left = cx - total / 2f;
+                if (type == PREV) {
+                    c.drawRect(left, cy - H / 2f, left + bw, cy + H / 2f, p);
+                    path.moveTo(left + bw + gap, cy);
+                    path.lineTo(left + total, cy - 0.39f * H);
+                    path.lineTo(left + total, cy + 0.39f * H);
+                } else {
+                    path.moveTo(left, cy - 0.39f * H);
+                    path.lineTo(left + tw, cy);
+                    path.lineTo(left, cy + 0.39f * H);
+                    c.drawRect(left + tw + gap, cy - H / 2f, left + total, cy + H / 2f, p);
+                }
+                path.close();
+                c.drawPath(path, p);
+            } else if (type == PLAY) {
+                float tw = 0.75f * H;
+                path.moveTo(cx - tw * 0.4f, cy - 0.45f * H);
+                path.lineTo(cx + tw * 0.6f, cy);
+                path.lineTo(cx - tw * 0.4f, cy + 0.45f * H);
+                path.close();
+                c.drawPath(path, p);
+            } else {
+                float bw = 0.28f * H, gap = 0.26f * H, total = 2 * bw + gap;
+                float left = cx - total / 2f;
+                c.drawRect(left, cy - 0.42f * H, left + bw, cy + 0.42f * H, p);
+                c.drawRect(left + bw + gap, cy - 0.42f * H, left + total, cy + 0.42f * H, p);
+            }
         }
     }
 
