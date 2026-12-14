@@ -63,6 +63,7 @@ public class PlayerService extends Service {
     private int errCount = 0;
     private long sleepEnd = 0;
     private MediaSession session;
+    private PowerManager.WakeLock wl;
     private String metaTitle, metaArtist;
     private Bitmap metaArt;
     private int loadId = 0;
@@ -129,7 +130,7 @@ public class PlayerService extends Service {
     @Override public IBinder onBind(Intent i) { return null; }
 
     @Override public void onTaskRemoved(Intent root) {
-        if (!isPlaying()) stopSelf();
+        if (!(wantPlay || isPlaying())) stopSelf();
     }
 
     @Override public void onDestroy() {
@@ -140,6 +141,7 @@ public class PlayerService extends Service {
         try { am.abandonAudioFocus(focus); } catch (Throwable t) { }
         try { stopForeground(true); } catch (Throwable t) { }
         try { session.setActive(false); session.release(); } catch (Throwable t) { }
+        holdWake(false);
         super.onDestroy();
     }
 
@@ -464,7 +466,8 @@ public class PlayerService extends Service {
             if (metaArt != null) mb.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, metaArt);
             session.setMetadata(mb.build());
             int st = list.isEmpty() ? PlaybackState.STATE_NONE
-                    : (isPlaying() ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED);
+                    : (isPlaying() ? PlaybackState.STATE_PLAYING
+                    : (wantPlay ? PlaybackState.STATE_BUFFERING : PlaybackState.STATE_PAUSED));
             long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
                     | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
                     | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP;
@@ -487,7 +490,7 @@ public class PlayerService extends Service {
         open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(this, 0, open,
                 Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
-        boolean pl = isPlaying();
+        boolean pl = wantPlay || isPlaying();
         b.setSmallIcon(android.R.drawable.ic_media_play)
          .setContentTitle(displayTitle())
          .setContentText((metaArtist != null && metaArtist.trim().length() > 0) ? metaArtist : "LCG Jukebox")
@@ -506,10 +509,29 @@ public class PlayerService extends Service {
         return b.build();
     }
 
+    // kunci CPU selama lagu berjalan, termasuk saat pindah lagu, agar tidak tertidur ketika HP terkunci
+    private void holdWake(boolean on) {
+        try {
+            if (on) {
+                if (wl == null) {
+                    wl = ((PowerManager) getSystemService(POWER_SERVICE))
+                            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lcgjukebox:play");
+                    wl.setReferenceCounted(false);
+                }
+                if (!wl.isHeld()) wl.acquire();
+            } else if (wl != null && wl.isHeld()) {
+                wl.release();
+            }
+        } catch (Throwable t) { }
+    }
+
     private void notifyState() {
         updateSession();
+        // tetap "foreground" selama ingin memutar (termasuk saat berganti lagu), bukan hanya saat suara keluar
+        boolean active = wantPlay || isPlaying();
+        holdWake(active);
         try {
-            if (isPlaying()) {
+            if (active) {
                 startForeground(1, buildNotif());
                 fg = true;
             } else if (fg) {

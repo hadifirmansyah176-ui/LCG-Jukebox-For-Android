@@ -28,8 +28,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.provider.OpenableColumns;
 import android.text.InputType;
 import android.text.SpannableStringBuilder;
@@ -400,7 +402,7 @@ public class MainActivity extends Activity {
         bottom.addView(ib, new LinearLayout.LayoutParams(0, -1, 1f));
         btnPlay = new TransportIcon(this, TransportIcon.PLAY);
         btnPlay.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { if (s != null) s.toggle(); }
+            @Override public void onClick(View v) { if (s != null) { s.toggle(); askBatteryOnce(); } }
         });
         bottom.addView(btnPlay, new LinearLayout.LayoutParams(0, -1, 1f));
         TransportIcon in = new TransportIcon(this, TransportIcon.NEXT);
@@ -601,7 +603,7 @@ public class MainActivity extends Activity {
     // ================================================================ menu & dialog
 
     void menuDialog() {
-        final String[] it = {"Tambah lagu", "Tambah folder", "Cari semua lagu di HP", "Timer pemutaran", "Hapus semua lagu", "Tentang"};
+        final String[] it = {"Tambah lagu", "Tambah folder", "Cari semua lagu di HP", "Timer pemutaran", "Hapus semua lagu", "Tetap jalan saat HP terkunci", "Tentang"};
         new AlertDialog.Builder(this).setTitle("Menu").setItems(it, new android.content.DialogInterface.OnClickListener() {
             @Override public void onClick(android.content.DialogInterface d, int w) {
                 if (w == 0) {
@@ -627,6 +629,8 @@ public class MainActivity extends Activity {
                                     if (s != null) s.clearAll();
                                 }
                             }).setNegativeButton("Batal", null).show();
+                } else if (w == 5) {
+                    keepAliveDialog();
                 } else {
                     new AlertDialog.Builder(MainActivity.this)
                             .setTitle("LCG Jukebox Extended")
@@ -663,6 +667,55 @@ public class MainActivity extends Activity {
                         } catch (Exception ex) { }
                     }
                 }).setNegativeButton("Batal", null).show();
+    }
+
+    // ---- agar musik tidak berhenti saat HP terkunci
+    boolean batteryFree() {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        try {
+            return ((PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Throwable t) { return true; }
+    }
+
+    void requestBatteryFree() {
+        if (Build.VERSION.SDK_INT < 23) return;
+        try {
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Throwable t) {
+            try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (Throwable e) { }
+        }
+    }
+
+    void askBatteryOnce() {
+        android.content.SharedPreferences sp = getSharedPreferences("lcg", MODE_PRIVATE);
+        if (!sp.getBoolean("bat_asked", false) && !batteryFree()) {
+            sp.edit().putBoolean("bat_asked", true).apply();
+            requestBatteryFree();
+        }
+    }
+
+    void keepAliveDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("Tetap jalan saat HP terkunci")
+                .setMessage("Status hemat baterai: " + (batteryFree() ? "sudah bebas \u2713" : "belum bebas")
+                        + "\n\nAgar musik tidak berhenti saat layar mati:\n"
+                        + "1. Izinkan aplikasi berjalan di latar belakang (tombol di bawah).\n"
+                        + "2. Di HP Xiaomi/Redmi: Info aplikasi \u2192 Hemat baterai \u2192 Tanpa pembatasan, "
+                        + "dan aktifkan Mulai otomatis.\n"
+                        + "3. Kunci aplikasi di layar Recent agar tidak ikut dibersihkan.")
+                .setPositiveButton("Izinkan di latar", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) { requestBatteryFree(); }
+                })
+                .setNeutralButton("Info aplikasi", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:" + getPackageName())));
+                        } catch (Throwable t) { }
+                    }
+                })
+                .setNegativeButton("Tutup", null).show();
     }
 
     void exitApp() {
