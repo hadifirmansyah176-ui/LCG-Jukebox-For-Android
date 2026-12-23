@@ -415,8 +415,14 @@ public class MainActivity extends Activity {
         } else {
             tb.addView(new TimerIcon(this), new FrameLayout.LayoutParams(-1, -1));
         }
-        tvTimer = txt("", 18, true);
+        tvTimer = txt("", 10, true);
         tvTimer.setTextColor(BAR_TXT);
+        tvTimer.setBackground(box(BAR, BAR_TXT, 6, 1));
+        tvTimer.setPadding(dp(3), dp(1), dp(3), dp(1));
+        tvTimer.setVisibility(View.GONE);
+        FrameLayout.LayoutParams bdg = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        bdg.bottomMargin = dp(1);
+        tb.addView(tvTimer, bdg);
         tb.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { timerDialog(); }
         });
@@ -424,9 +430,17 @@ public class MainActivity extends Activity {
                 Gravity.END | Gravity.CENTER_VERTICAL);
         tlp.rightMargin = dp(8);
         bar.addView(tb, tlp);
-        FrameLayout.LayoutParams xl = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
-        xl.rightMargin = dp(8 + 44 + 12);
-        bar.addView(tvTimer, xl);
+
+        FrameLayout ab = new FrameLayout(this);
+        ab.setBackground(box(PANEL, BAR_TXT, 8, 1));
+        ab.addView(new ArtIcon(this), new FrameLayout.LayoutParams(-1, -1));
+        ab.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setPane(pane == 2 ? 0 : 2); }
+        });
+        FrameLayout.LayoutParams alp = new FrameLayout.LayoutParams(dp(44), dp(44),
+                Gravity.END | Gravity.CENTER_VERTICAL);
+        alp.rightMargin = dp(8 + 44 + 8);
+        bar.addView(ab, alp);
         root.addView(bar, new LinearLayout.LayoutParams(-1, dp(50)));
 
         // ---- isi
@@ -574,9 +588,6 @@ public class MainActivity extends Activity {
                 }),
                 tbtn("Hapus", true, new View.OnClickListener() {
                     @Override public void onClick(View v) { deleteLyrics(); }
-                }),
-                tbtn("Back", false, new View.OnClickListener() {
-                    @Override public void onClick(View v) { setPane(0); }
                 })), new LinearLayout.LayoutParams(-1, dp(40)));
         FrameLayout lyFrame = new FrameLayout(this);
         lyBox = new LinearLayout(this);
@@ -627,9 +638,6 @@ public class MainActivity extends Activity {
                 }),
                 tbtn("Hapus", true, new View.OnClickListener() {
                     @Override public void onClick(View v) { artDelete(); }
-                }),
-                tbtn("Back", false, new View.OnClickListener() {
-                    @Override public void onClick(View v) { setPane(0); }
                 })), new LinearLayout.LayoutParams(-1, dp(40)));
         artBig = new ImageView(this);
         artBig.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -735,6 +743,7 @@ public class MainActivity extends Activity {
         dotBoost.setOn(s.boost);
         long left = s.sleepLeft();
         tvTimer.setText(left > 0 ? fmt((int) left) : "");
+        tvTimer.setVisibility(left > 0 ? View.VISIBLE : View.GONE);
         if (pane == 1) updateLyricHighlight();
     }
 
@@ -1957,6 +1966,35 @@ public class MainActivity extends Activity {
             head.lineTo(cx + 0.24f * m, cy);
             head.lineTo(cx + 0.02f * m, cy + 0.20f * m);
             c.drawPath(head, p);
+        }
+    }
+
+    // ikon Album Art: bingkai gambar dengan matahari dan gunung
+    static class ArtIcon extends View {
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        ArtIcon(Context c) { super(c); }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), hh = getHeight(), m = Math.min(w, hh);
+            float cx = w / 2f, cy = hh / 2f, half = 0.31f * m;
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            p.setStrokeWidth(m * 0.07f);
+            p.setColor(STROKE);
+            c.drawRoundRect(new android.graphics.RectF(cx - half, cy - 0.25f * m, cx + half, cy + 0.25f * m),
+                    0.07f * m, 0.07f * m, p);
+            Path mt = new Path();
+            mt.moveTo(cx - half + 0.04f * m, cy + 0.17f * m);
+            mt.lineTo(cx - 0.06f * m, cy - 0.02f * m);
+            mt.lineTo(cx + 0.04f * m, cy + 0.10f * m);
+            mt.lineTo(cx + 0.12f * m, cy + 0.02f * m);
+            mt.lineTo(cx + half - 0.04f * m, cy + 0.17f * m);
+            c.drawPath(mt, p);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(HILITE);
+            c.drawCircle(cx - 0.13f * m, cy - 0.10f * m, 0.06f * m, p);
         }
     }
 
