@@ -192,6 +192,8 @@ public class MainActivity extends Activity {
     boolean lySynced;
     String lyRaw, lyUri, pendingSkinJson;
     int lyCur = -1, lyReq = 0;
+    boolean lyRun = true;               // lirik berjalan (sorot + gulir otomatis) ON/OFF
+    TextView btnLyRun;
 
     // album art
     Bitmap curArt;
@@ -204,6 +206,7 @@ public class MainActivity extends Activity {
         am = (AudioManager) getSystemService(AUDIO_SERVICE);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         applyColors(SKINS.get(0).c);
+        lyRun = getSharedPreferences("lcg", MODE_PRIVATE).getBoolean("ly_run", true);
         try {
             String j = getSharedPreferences("lcg", MODE_PRIVATE).getString("skin_cur", null);
             if (j != null) applyColors(skinFrom(new JSONObject(j)).c);
@@ -386,6 +389,20 @@ public class MainActivity extends Activity {
                 Gravity.START | Gravity.CENTER_VERTICAL);
         llp.leftMargin = dp(8);
         bar.addView(lb, llp);
+
+        FrameLayout sb = new FrameLayout(this);
+        sb.setBackground(box(PANEL, BAR_TXT, 8, 1));
+        sb.addView(new ArrowIcon(this), new FrameLayout.LayoutParams(-1, -1));
+        sb.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { nextSkin(); }
+        });
+        sb.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) { skinDialog(); return true; }
+        });
+        FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(dp(44), dp(44),
+                Gravity.START | Gravity.CENTER_VERTICAL);
+        slp.leftMargin = dp(8 + 44 + 8);
+        bar.addView(sb, slp);
 
         FrameLayout tb = new FrameLayout(this);
         tb.setBackground(box(PANEL, BAR_TXT, 8, 1));
@@ -573,6 +590,24 @@ public class MainActivity extends Activity {
         lyStatus.setGravity(Gravity.CENTER);
         lyStatus.setPadding(dp(16), dp(16), dp(16), dp(16));
         lyFrame.addView(lyStatus, new FrameLayout.LayoutParams(-1, -1));
+        btnLyRun = new TextView(this);
+        btnLyRun.setGravity(Gravity.CENTER);
+        btnLyRun.setTextColor(Color.WHITE);
+        btnLyRun.setTypeface(Typeface.DEFAULT_BOLD);
+        btnLyRun.setTextSize(11);
+        btnLyRun.setShadowLayer(3f, 0f, 1f, 0xFF000000);
+        GradientDrawable yg = new GradientDrawable();
+        yg.setShape(GradientDrawable.OVAL);
+        yg.setColor(0xFFFFC107);
+        btnLyRun.setBackground(yg);
+        btnLyRun.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleLyRun(); }
+        });
+        FrameLayout.LayoutParams brl = new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.END | Gravity.TOP);
+        brl.topMargin = dp(10);
+        brl.rightMargin = dp(10);
+        lyFrame.addView(btnLyRun, brl);
+        updateLyRunButton();
         lyricPane.addView(lyFrame, new LinearLayout.LayoutParams(-1, 0, 1f));
         inner.addView(lyricPane, new FrameLayout.LayoutParams(-1, -1));
 
@@ -1003,7 +1038,7 @@ public class MainActivity extends Activity {
     }
 
     void updateLyricHighlight() {
-        if (pane != 1 || lyViews.isEmpty() || s == null) return;
+        if (pane != 1 || lyViews.isEmpty() || s == null || !lyRun) return;
         int idx = lyIndexAt(s.pos());
         if (idx == lyCur) return;
         lyCur = idx;
@@ -1029,6 +1064,30 @@ public class MainActivity extends Activity {
                     lyScroll.smoothScrollTo(0, Math.max(0, y));
                 }
             });
+        }
+    }
+
+    void updateLyRunButton() {
+        btnLyRun.setText(lyRun ? "ON" : "OFF");
+        btnLyRun.setAlpha(lyRun ? 1f : 0.6f);
+    }
+
+    void toggleLyRun() {
+        lyRun = !lyRun;
+        getSharedPreferences("lcg", MODE_PRIVATE).edit().putBoolean("ly_run", lyRun).apply();
+        updateLyRunButton();
+        if (lyRun) {
+            lyCur = -1;
+            updateLyricHighlight();
+            toast("Lirik berjalan: ON");
+        } else {
+            for (TextView t : lyViews) {   // semua baris tampil biasa, gulir manual
+                t.setTextColor(TXT);
+                t.setTypeface(Typeface.DEFAULT);
+                t.setTextSize(15);
+                t.setAlpha(1f);
+            }
+            toast("Lirik berjalan: OFF");
         }
     }
 
@@ -1287,6 +1346,17 @@ public class MainActivity extends Activity {
         lastVersion = -1;
         refresh();
         toast("Skin: " + k.name);
+    }
+
+    void nextSkin() {
+        ArrayList<Skin> all = new ArrayList<Skin>(SKINS);
+        all.addAll(loadCustomSkins());
+        int cur = -1;
+        int[] cc = currentColors();
+        for (int i = 0; i < all.size(); i++) {
+            if (java.util.Arrays.equals(all.get(i).c, cc)) { cur = i; break; }
+        }
+        useSkin(all.get((cur + 1) % all.size()));
     }
 
     void skinDialog() {
@@ -1864,6 +1934,29 @@ public class MainActivity extends Activity {
                 p.setColor(i == 1 ? HILITE : STROKE);
                 c.drawLine(cx - len[i] * m / 2f, y, cx + len[i] * m / 2f, y, p);
             }
+        }
+    }
+
+    // panah ke kanan: ganti ke skin berikutnya (tekan lama = daftar skin)
+    static class ArrowIcon extends View {
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        ArrowIcon(Context c) { super(c); }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), hh = getHeight(), m = Math.min(w, hh);
+            float cx = w / 2f, cy = hh / 2f;
+            p.setColor(STROKE);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            p.setStrokeWidth(m * 0.09f);
+            c.drawLine(cx - 0.24f * m, cy, cx + 0.22f * m, cy, p);
+            Path head = new Path();
+            head.moveTo(cx + 0.02f * m, cy - 0.20f * m);
+            head.lineTo(cx + 0.24f * m, cy);
+            head.lineTo(cx + 0.02f * m, cy + 0.20f * m);
+            c.drawPath(head, p);
         }
     }
 
