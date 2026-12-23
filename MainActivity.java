@@ -6,7 +6,9 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ContentUris;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -31,18 +33,18 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
-import android.provider.Settings;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.text.InputType;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.style.StyleSpan;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewOutlineProvider;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -52,31 +54,148 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
 
-    static final int NAVY = 0xFF1A2B6B, PANEL = 0xFFE6EAFA, RED = 0xFFD32F2F,
-            GREEN = 0xFF3FCB3F, TEAL = 0xFF7FE5D0;
+    // ================================================================ SKIN (warna tampilan)
+
+    static final String[] KEYS = {"BAR", "BAR_TXT", "BG1", "BG2", "PANEL", "TXT", "STROKE", "SELBG", "SELTXT",
+            "ROWBG", "DIV", "BTN", "BTN_STROKE", "BTN_TXT", "ON", "VOLBTN", "VOLBTN_TXT", "WAVEBG", "WAVELINE",
+            "ARTBG", "HILITE", "VOLOFF", "SEEK"};
+
+    static int BAR, BAR_TXT, BG1, BG2, PANEL, TXT, STROKE, SELBG, SELTXT, ROWBG, DIV, BTN, BTN_STROKE, BTN_TXT,
+            ON, VOLBTN, VOLBTN_TXT, WAVEBG, WAVELINE, ARTBG, HILITE, VOLOFF, SEEK;
+
+    static void applyColors(int[] c) {
+        BAR = c[0]; BAR_TXT = c[1]; BG1 = c[2]; BG2 = c[3]; PANEL = c[4]; TXT = c[5]; STROKE = c[6];
+        SELBG = c[7]; SELTXT = c[8]; ROWBG = c[9]; DIV = c[10]; BTN = c[11]; BTN_STROKE = c[12];
+        BTN_TXT = c[13]; ON = c[14]; VOLBTN = c[15]; VOLBTN_TXT = c[16]; WAVEBG = c[17]; WAVELINE = c[18];
+        ARTBG = c[19]; HILITE = c[20]; VOLOFF = c[21]; SEEK = c[22];
+    }
+
+    static int[] currentColors() {
+        return new int[]{BAR, BAR_TXT, BG1, BG2, PANEL, TXT, STROKE, SELBG, SELTXT, ROWBG, DIV, BTN, BTN_STROKE,
+                BTN_TXT, ON, VOLBTN, VOLBTN_TXT, WAVEBG, WAVELINE, ARTBG, HILITE, VOLOFF, SEEK};
+    }
+
+    static class Skin {
+        String name, group;
+        int[] c;
+        Skin(String n, String g, int... col) {
+            name = n;
+            group = g;
+            c = col.clone();
+            for (int i = 0; i < c.length; i++) c[i] |= 0xFF000000;
+        }
+    }
+
+    static final ArrayList<Skin> SKINS = new ArrayList<Skin>();
+
+    static {
+        SKINS.add(new Skin("Biru Laut (bawaan)", "Modern",
+                0x1A2B6B, 0xFFFFFF, 0xD3D9F7, 0x8EA0E6, 0xE6EAFA, 0x1A2B6B, 0x1A2B6B, 0x1A2B6B, 0xFFFFFF,
+                0xE9ECFB, 0xC5CCEC, 0xD32F2F, 0x8E1B1B, 0xFFFFFF, 0x3FCB3F, 0x7FE5D0, 0x1A2B6B, 0x22328A,
+                0xFFFFFF, 0x5C6BC0, 0xE65100, 0x4A5278, 0xFFC107));
+        SKINS.add(new Skin("Midnight Neon", "Modern",
+                0x0A0B1A, 0xE8EAFF, 0x14162B, 0x1F2347, 0x232850, 0xE8EAFF, 0x00B8D4, 0x00B8D4, 0x001018,
+                0x1B1F40, 0x2D3366, 0xFF2E63, 0xFF8FAB, 0xFFFFFF, 0x00E676, 0x00E5FF, 0x001018, 0x0A0B1A,
+                0x00E5FF, 0x2D3366, 0xFFEA00, 0x3A4080, 0x00E5FF));
+        SKINS.add(new Skin("Aurora Teal", "Modern",
+                0x00695C, 0xFFFFFF, 0xE0F7F4, 0x9FDDD3, 0xF1FBF9, 0x004D40, 0x00695C, 0x00897B, 0xFFFFFF,
+                0xE8F6F3, 0xB2DFDB, 0xFF7043, 0xBF360C, 0xFFFFFF, 0x00C853, 0x80CBC4, 0x004D40, 0x004D40,
+                0xB9F6CA, 0x4DB6AC, 0xD84315, 0x5A8A83, 0xFF7043));
+        SKINS.add(new Skin("Sunset", "Modern",
+                0x4A148C, 0xFFFFFF, 0xFFE0B2, 0xF48FB1, 0xFFF3E0, 0x4A148C, 0x6A1B9A, 0x6A1B9A, 0xFFFFFF,
+                0xFFF8EE, 0xF8BBD0, 0xE64A19, 0x8C2A0B, 0xFFFFFF, 0x43A047, 0xFFCC80, 0x4A148C, 0x4A148C,
+                0xFFD54F, 0xBA68C8, 0xC2185B, 0x7E57C2, 0xFF6F00));
+        SKINS.add(new Skin("Graphite Oranye", "Modern",
+                0x121212, 0xFFFFFF, 0x2B2B2B, 0x1A1A1A, 0x333333, 0xF2F2F2, 0xFF9100, 0xFF9100, 0x000000,
+                0x2A2A2A, 0x444444, 0x424242, 0xFF9100, 0xFFFFFF, 0x76FF03, 0xFF9100, 0x000000, 0x000000,
+                0xFF9100, 0x424242, 0xFFAB40, 0x555555, 0xFF9100));
+        SKINS.add(new Skin("Symbian Perak", "Klasik",
+                0x2C4A7A, 0xFFFFFF, 0xF4F6F8, 0xC9D1DC, 0xFFFFFF, 0x1F2A3A, 0x7C8CA3, 0x3B6FB6, 0xFFFFFF,
+                0xFFFFFF, 0xD0D6DE, 0xC0C7D1, 0x7C8CA3, 0x1F2A3A, 0x4CAF50, 0xD0D6DE, 0x1F2A3A, 0x1F2A3A,
+                0x8FD3FF, 0xA9B6C7, 0x1565C0, 0x9AA6B5, 0x3B6FB6));
+        SKINS.add(new Skin("Winamp Hijau", "Klasik",
+                0x0B0B0B, 0x00FF00, 0x2A2A32, 0x15151A, 0x0F1A0F, 0x66FF66, 0x3A7A3A, 0x1E5B1E, 0xB6FFB6,
+                0x0B140B, 0x1F3A1F, 0x2E2E36, 0x5A5A66, 0x66FF66, 0x00FF00, 0x2E2E36, 0x00FF00, 0x000000,
+                0x00FF00, 0x1A2A1A, 0xFFFF00, 0x1F3A1F, 0x00FF00));
+        SKINS.add(new Skin("Retro Amber", "Klasik",
+                0x1A1100, 0xFFB000, 0x2A1D00, 0x120C00, 0x1F1600, 0xFFB000, 0x8A6200, 0x8A6200, 0xFFE9A8,
+                0x171000, 0x3A2A00, 0x3A2A00, 0xFFB000, 0xFFB000, 0xFFB000, 0x3A2A00, 0xFFB000, 0x000000,
+                0xFFB000, 0x2A1D00, 0xFFFFFF, 0x4A3600, 0xFFB000));
+        SKINS.add(new Skin("Kayu Hi-Fi", "Klasik",
+                0x3E2723, 0xFFE0B2, 0xD7CCC8, 0xA1887F, 0xEFEBE9, 0x3E2723, 0x5D4037, 0x5D4037, 0xFFE0B2,
+                0xF5F0EE, 0xD7CCC8, 0x8D6E63, 0x4E342E, 0xFFFFFF, 0x7CB342, 0xFFCC80, 0x3E2723, 0x3E2723,
+                0xFFCC80, 0x8D6E63, 0xBF360C, 0x6D4C41, 0xFF8F00));
+    }
+
+    static String skinJson(Skin k) throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("name", k.name);
+        o.put("group", k.group);
+        for (int i = 0; i < KEYS.length; i++) o.put(KEYS[i], String.format("#%06X", k.c[i] & 0xFFFFFF));
+        return o.toString();
+    }
+
+    static Skin skinFrom(JSONObject o) throws Exception {
+        int[] base = SKINS.get(0).c;
+        int[] c = new int[KEYS.length];
+        for (int i = 0; i < KEYS.length; i++)
+            c[i] = o.has(KEYS[i]) ? Color.parseColor(o.getString(KEYS[i])) : base[i];
+        return new Skin(o.optString("name", "Skin"), o.optString("group", "Saya"), c);
+    }
+
+    // ================================================================ data & tampilan
 
     PlayerService s;
     int lastVersion = -1;
+    int pane = 0;                       // 0 = daftar lagu, 1 = lirik, 2 = album art
     boolean dragging, exiting;
     final Handler h = new Handler(Looper.getMainLooper());
     AudioManager am;
 
     TextView tvTime, tvVol, tvBitrate, tvArtist, tvTitle, tvNext, tvTrack, tvHeader, tvTimer;
     TransportIcon btnPlay;
-    ImageView art;
+    ImageView art, artBig;
     WaveView waveView;
     VolView volView;
     Dot dotShuffle, dotBoost;
     SeekBar seek;
-    LinearLayout listBox;
-    ScrollView scroll, listScroll;
+    LinearLayout listBox, lyricPane, artPane, lyBox;
+    ScrollView listScroll, lyScroll;
+    TextView lyStatus, artStatus;
     FrameLayout lbox;
-    View timerIcon;
+
+    // lirik
+    final ArrayList<Long> lyT = new ArrayList<Long>();
+    final ArrayList<String> lyL = new ArrayList<String>();
+    final ArrayList<TextView> lyViews = new ArrayList<TextView>();
+    boolean lySynced;
+    String lyRaw, lyUri, pendingSkinJson;
+    int lyCur = -1, lyReq = 0;
+
+    // album art
+    Bitmap curArt;
+    String curTitle = "";
 
     // ================================================================ siklus hidup
 
@@ -84,6 +203,11 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         am = (AudioManager) getSystemService(AUDIO_SERVICE);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        applyColors(SKINS.get(0).c);
+        try {
+            String j = getSharedPreferences("lcg", MODE_PRIVATE).getString("skin_cur", null);
+            if (j != null) applyColors(skinFrom(new JSONObject(j)).c);
+        } catch (Throwable e) { }
         buildUi();
         startService(new Intent(this, PlayerService.class));
         askPermissions();
@@ -102,6 +226,7 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (pane != 0) { setPane(0); return; }
         moveTaskToBack(true);   // musik tetap jalan; keluar total pakai tombol Exit
     }
 
@@ -147,7 +272,7 @@ public class MainActivity extends Activity {
         TextView x = new TextView(this);
         x.setText(t);
         x.setTextSize(sp);
-        x.setTextColor(NAVY);
+        x.setTextColor(TXT);
         if (bold) x.setTypeface(Typeface.DEFAULT_BOLD);
         return x;
     }
@@ -160,20 +285,42 @@ public class MainActivity extends Activity {
 
     TextView barBtn(String t, View.OnClickListener c) {
         TextView x = txt(t, 26, true);
-        x.setTextColor(Color.WHITE);
+        x.setTextColor(BAR_TXT);
         x.setGravity(Gravity.CENTER);
         x.setOnClickListener(c);
         return x;
+    }
+
+    TextView tbtn(String label, boolean danger, View.OnClickListener l) {
+        TextView t = txt(label, 12, true);
+        t.setGravity(Gravity.CENTER);
+        t.setSingleLine(true);
+        t.setTextColor(danger ? 0xFFFFFFFF : SELTXT);
+        t.setBackground(box(danger ? 0xFFC62828 : SELBG, danger ? 0xFF8E1B1B : STROKE, 8, 1));
+        t.setOnClickListener(l);
+        return t;
+    }
+
+    LinearLayout toolbar(TextView... bs) {
+        LinearLayout r = new LinearLayout(this);
+        r.setPadding(dp(4), dp(4), dp(4), dp(4));
+        r.setBackgroundColor(ROWBG);
+        for (TextView t : bs) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1f);
+            p.setMargins(dp(2), 0, dp(2), 0);
+            r.addView(t, p);
+        }
+        return r;
     }
 
     View toggleRow(String label, final boolean isShuffle) {
         LinearLayout r = new LinearLayout(this);
         r.setGravity(Gravity.CENTER_VERTICAL);
         TextView t = txt(label, 16, true);
-        t.setTextColor(Color.WHITE);
+        t.setTextColor(BTN_TXT);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(10), dp(6), dp(10), dp(6));
-        t.setBackground(box(RED, 0xFF8E1B1B, 8, 2));
+        t.setBackground(box(BTN, BTN_STROKE, 8, 2));
         Dot d = new Dot(this);
         if (isShuffle) dotShuffle = d; else dotBoost = d;
         t.setOnClickListener(new View.OnClickListener() {
@@ -190,65 +337,69 @@ public class MainActivity extends Activity {
     }
 
     View volButton(final boolean up) {
-        TextView t = txt(up ? "+" : "\u2212", 24, true);
-        t.setGravity(Gravity.CENTER);
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(TEAL);
-        t.setBackground(g);
-        t.setOnClickListener(new View.OnClickListener() {
+        View.OnClickListener c = new View.OnClickListener() {
             @Override public void onClick(View v) {
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC,
                         up ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, 0);
                 refresh();
             }
-        });
+        };
         int id = getResources().getIdentifier(up ? "vol_up" : "vol_down", "drawable", getPackageName());
         if (id != 0) {   // pakai gambar sendiri jika ada (vol_up.png / vol_down.png)
             ImageView iv = new ImageView(this);
             iv.setImageResource(id);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            iv.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC,
-                            up ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, 0);
-                    refresh();
-                }
-            });
+            iv.setOnClickListener(c);
             return iv;
         }
+        TextView t = txt(up ? "+" : "\u2212", 24, true);
+        t.setTextColor(VOLBTN_TXT);
+        t.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(VOLBTN);
+        t.setBackground(g);
+        t.setOnClickListener(c);
         return t;
     }
 
     void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xFFD3D9F7, 0xFF8EA0E6}));
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{BG1, BG2}));
 
-        // ---- bar judul + tombol timer
+        // ---- bar judul: tombol lirik (kiri), judul, timer (kanan)
         FrameLayout bar = new FrameLayout(this);
-        bar.setBackgroundColor(NAVY);
+        bar.setBackgroundColor(BAR);
         TextView title = txt("LCG Jukebox", 20, true);
-        title.setTextColor(Color.WHITE);
+        title.setTextColor(BAR_TXT);
         title.setGravity(Gravity.CENTER);
         bar.addView(title, new FrameLayout.LayoutParams(-1, -1));
 
+        FrameLayout lb = new FrameLayout(this);
+        lb.setBackground(box(PANEL, BAR_TXT, 8, 1));
+        lb.addView(new LyricsIcon(this), new FrameLayout.LayoutParams(-1, -1));
+        lb.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setPane(pane == 1 ? 0 : 1); }
+        });
+        FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(dp(44), dp(44),
+                Gravity.START | Gravity.CENTER_VERTICAL);
+        llp.leftMargin = dp(8);
+        bar.addView(lb, llp);
+
         FrameLayout tb = new FrameLayout(this);
-        tb.setBackground(box(0xFFE6EAFA, Color.WHITE, 8, 1));
+        tb.setBackground(box(PANEL, BAR_TXT, 8, 1));
         int tid = getResources().getIdentifier("ikon_timer", "drawable", getPackageName());
-        if (tid != 0) {   // ikon sendiri jika ada (ikon_timer.png)
+        if (tid != 0) {
             ImageView iv = new ImageView(this);
             iv.setImageResource(tid);
             iv.setPadding(dp(3), dp(3), dp(3), dp(3));
             tb.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-            timerIcon = iv;
         } else {
-            timerIcon = new TimerIcon(this);
-            tb.addView(timerIcon, new FrameLayout.LayoutParams(-1, -1));
+            tb.addView(new TimerIcon(this), new FrameLayout.LayoutParams(-1, -1));
         }
         tvTimer = txt("", 18, true);
-        tvTimer.setTextColor(Color.WHITE);
+        tvTimer.setTextColor(BAR_TXT);
         tb.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { timerDialog(); }
         });
@@ -256,7 +407,6 @@ public class MainActivity extends Activity {
                 Gravity.END | Gravity.CENTER_VERTICAL);
         tlp.rightMargin = dp(8);
         bar.addView(tb, tlp);
-        // sisa waktu timer tampil di bar judul, di kiri ikon timer
         FrameLayout.LayoutParams xl = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
         xl.rightMargin = dp(8 + 44 + 12);
         bar.addView(tvTimer, xl);
@@ -272,10 +422,10 @@ public class MainActivity extends Activity {
         LinearLayout rowA = new LinearLayout(this);
         tvTime = txt("-0:00", 20, true);
         tvTime.setGravity(Gravity.CENTER);
-        tvTime.setBackground(box(PANEL, NAVY, 12, 2));
+        tvTime.setBackground(box(PANEL, STROKE, 12, 2));
         rowA.addView(tvTime, new LinearLayout.LayoutParams(0, dp(40), 0.43f));
         waveView = new WaveView(this);
-        waveView.setBackground(box(0xFF22328A, NAVY, 12, 2));
+        waveView.setBackground(box(WAVEBG, STROKE, 12, 2));
         LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(0, dp(40), 0.57f);
         wl.leftMargin = dp(10);
         rowA.addView(waveView, wl);
@@ -287,7 +437,10 @@ public class MainActivity extends Activity {
         art = new ImageView(this);
         art.setScaleType(ImageView.ScaleType.FIT_CENTER);
         art.setPadding(dp(3), dp(3), dp(3), dp(3));
-        art.setBackground(box(0xFF5C6BC0, NAVY, 12, 2));
+        art.setBackground(box(ARTBG, STROKE, 12, 2));
+        art.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setPane(pane == 2 ? 0 : 2); }
+        });
         rowB.addView(art, new LinearLayout.LayoutParams(dp(84), dp(80)));
 
         LinearLayout mid = new LinearLayout(this);
@@ -317,7 +470,7 @@ public class MainActivity extends Activity {
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
         info.setPadding(dp(12), dp(4), dp(12), dp(6));
-        info.setBackground(box(PANEL, NAVY, 12, 2));
+        info.setBackground(box(PANEL, STROKE, 12, 2));
         tvBitrate = txt("", 12, false);
         tvBitrate.setGravity(Gravity.END);
         tvArtist = txt("", 16, false);
@@ -333,8 +486,8 @@ public class MainActivity extends Activity {
 
         // seekbar
         seek = new SeekBar(this);
-        seek.getThumb().setColorFilter(0xFFFFC107, PorterDuff.Mode.SRC_IN);
-        seek.getProgressDrawable().setColorFilter(0xFF8E97B8, PorterDuff.Mode.SRC_IN);
+        seek.getThumb().setColorFilter(SEEK, PorterDuff.Mode.SRC_IN);
+        seek.getProgressDrawable().setColorFilter(VOLOFF, PorterDuff.Mode.SRC_IN);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int p, boolean user) {
                 if (user && s != null) tvTime.setText("-" + fmt(Math.max(0, s.dur() - p)));
@@ -351,7 +504,7 @@ public class MainActivity extends Activity {
         LinearLayout nx = new LinearLayout(this);
         nx.setOrientation(LinearLayout.VERTICAL);
         nx.setPadding(dp(12), dp(4), dp(12), dp(6));
-        nx.setBackground(box(PANEL, NAVY, 12, 2));
+        nx.setBackground(box(PANEL, STROKE, 12, 2));
         LinearLayout nxTop = new LinearLayout(this);
         TextView nl = txt("Next:", 14, false);
         nl.setTypeface(Typeface.DEFAULT, Typeface.ITALIC);
@@ -365,32 +518,100 @@ public class MainActivity extends Activity {
         nx.addView(tvNext, new LinearLayout.LayoutParams(-1, -2));
         body.addView(nx, lp(-1, -2, 0, 0, 0, 0));
 
-        // daftar lagu: ditampilkan sepanjang jumlah lagu, halaman yang digulir
+        // judul bagian bawah (daftar lagu / lirik / album art)
         tvHeader = txt("Daftar Lagu (0)", 15, true);
         body.addView(tvHeader, lp(-1, -2, 0, 6, 0, 3));
+
+        // kotak berbingkai: tiga tampilan yang saling bergantian
         lbox = new FrameLayout(this);
-        lbox.setBackground(box(NAVY, NAVY, 14, 2));
+        lbox.setBackground(box(BAR, STROKE, 14, 2));
         lbox.setPadding(dp(5), dp(5), dp(5), dp(5));
-        listBox = new LinearLayout(this);
-        listBox.setOrientation(LinearLayout.VERTICAL);
-        listBox.setBackgroundColor(0xFFC5CCEC);
-        listScroll = new ScrollView(this);
-        listScroll.setVerticalScrollBarEnabled(false);
-        // isi daftar dipotong melengkung di dalam kotak
-        listScroll.setOutlineProvider(new ViewOutlineProvider() {
+        lbox.setMinimumHeight(dp(110));
+        FrameLayout inner = new FrameLayout(this);
+        inner.setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View v, Outline o) {
                 o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(9));
             }
         });
-        listScroll.setClipToOutline(true);
+        inner.setClipToOutline(true);
+
+        // (0) daftar lagu
+        listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        listBox.setBackgroundColor(DIV);
+        listScroll = new ScrollView(this);
+        listScroll.setVerticalScrollBarEnabled(false);
         listScroll.addView(listBox, new FrameLayout.LayoutParams(-1, -2));
-        lbox.addView(listScroll, new FrameLayout.LayoutParams(-1, -1));
-        lbox.setMinimumHeight(dp(110));
+        inner.addView(listScroll, new FrameLayout.LayoutParams(-1, -1));
+
+        // (1) lirik
+        lyricPane = new LinearLayout(this);
+        lyricPane.setOrientation(LinearLayout.VERTICAL);
+        lyricPane.setBackgroundColor(PANEL);
+        lyricPane.addView(toolbar(
+                tbtn("Download", false, new View.OnClickListener() {
+                    @Override public void onClick(View v) { lyricsLoad(true); }
+                }),
+                tbtn("Save as", false, new View.OnClickListener() {
+                    @Override public void onClick(View v) { saveLyricsAs(); }
+                }),
+                tbtn("Hapus", true, new View.OnClickListener() {
+                    @Override public void onClick(View v) { deleteLyrics(); }
+                }),
+                tbtn("Back", false, new View.OnClickListener() {
+                    @Override public void onClick(View v) { setPane(0); }
+                })), new LinearLayout.LayoutParams(-1, dp(40)));
+        FrameLayout lyFrame = new FrameLayout(this);
+        lyBox = new LinearLayout(this);
+        lyBox.setOrientation(LinearLayout.VERTICAL);
+        lyBox.setPadding(dp(6), dp(60), dp(6), dp(120));
+        lyScroll = new ScrollView(this);
+        lyScroll.setVerticalScrollBarEnabled(false);
+        lyScroll.addView(lyBox, new FrameLayout.LayoutParams(-1, -2));
+        lyFrame.addView(lyScroll, new FrameLayout.LayoutParams(-1, -1));
+        lyStatus = txt("", 14, false);
+        lyStatus.setGravity(Gravity.CENTER);
+        lyStatus.setPadding(dp(16), dp(16), dp(16), dp(16));
+        lyFrame.addView(lyStatus, new FrameLayout.LayoutParams(-1, -1));
+        lyricPane.addView(lyFrame, new LinearLayout.LayoutParams(-1, 0, 1f));
+        inner.addView(lyricPane, new FrameLayout.LayoutParams(-1, -1));
+
+        // (2) album art
+        artPane = new LinearLayout(this);
+        artPane.setOrientation(LinearLayout.VERTICAL);
+        artPane.setBackgroundColor(PANEL);
+        artPane.addView(toolbar(
+                tbtn("Download", false, new View.OnClickListener() {
+                    @Override public void onClick(View v) { artDownload(); }
+                }),
+                tbtn("Insert", false, new View.OnClickListener() {
+                    @Override public void onClick(View v) { artInsert(); }
+                }),
+                tbtn("Save as", false, new View.OnClickListener() {
+                    @Override public void onClick(View v) { artSaveAs(); }
+                }),
+                tbtn("Hapus", true, new View.OnClickListener() {
+                    @Override public void onClick(View v) { artDelete(); }
+                }),
+                tbtn("Back", false, new View.OnClickListener() {
+                    @Override public void onClick(View v) { setPane(0); }
+                })), new LinearLayout.LayoutParams(-1, dp(40)));
+        artBig = new ImageView(this);
+        artBig.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        artBig.setPadding(dp(8), dp(8), dp(8), dp(8));
+        artPane.addView(artBig, new LinearLayout.LayoutParams(-1, 0, 1f));
+        artStatus = txt("", 12, false);
+        artStatus.setGravity(Gravity.CENTER);
+        artStatus.setPadding(dp(6), 0, dp(6), dp(6));
+        artPane.addView(artStatus, new LinearLayout.LayoutParams(-1, -2));
+        inner.addView(artPane, new FrameLayout.LayoutParams(-1, -1));
+
+        lbox.addView(inner, new FrameLayout.LayoutParams(-1, -1));
         body.addView(lbox, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         // ---- bar bawah
         LinearLayout bottom = new LinearLayout(this);
-        bottom.setBackgroundColor(NAVY);
+        bottom.setBackgroundColor(BAR);
         bottom.setGravity(Gravity.CENTER_VERTICAL);
         bottom.addView(barBtn("Menu", new View.OnClickListener() {
             @Override public void onClick(View v) { menuDialog(); }
@@ -416,6 +637,25 @@ public class MainActivity extends Activity {
         root.addView(bottom, new LinearLayout.LayoutParams(-1, dp(64)));
 
         setContentView(root);
+        try { getWindow().setStatusBarColor(BAR); } catch (Throwable t) { }
+        setPane(pane);
+        if (!lyL.isEmpty()) renderLyrics(null);
+    }
+
+    void setPane(int p) {
+        pane = p;
+        listScroll.setVisibility(p == 0 ? View.VISIBLE : View.GONE);
+        lyricPane.setVisibility(p == 1 ? View.VISIBLE : View.GONE);
+        artPane.setVisibility(p == 2 ? View.VISIBLE : View.GONE);
+        updateHeader();
+        lyCur = -1;
+        if (p == 1) ensureLyrics();
+        if (p == 2) showArtPane();
+    }
+
+    void updateHeader() {
+        int n = s == null ? 0 : s.list.size();
+        tvHeader.setText(pane == 0 ? "Daftar Lagu (" + n + ")" : (pane == 1 ? "Lirik" : "Album Art"));
     }
 
     // ================================================================ pembaruan tampilan
@@ -426,6 +666,11 @@ public class MainActivity extends Activity {
     }
 
     void toast(String m) { Toast.makeText(this, m, Toast.LENGTH_SHORT).show(); }
+
+    String curUri() {
+        if (s == null || s.list.isEmpty() || s.index >= s.list.size()) return null;
+        return s.list.get(s.index).uri;
+    }
 
     void refresh() {
         if (exiting) return;
@@ -455,6 +700,7 @@ public class MainActivity extends Activity {
         dotBoost.setOn(s.boost);
         long left = s.sleepLeft();
         tvTimer.setText(left > 0 ? fmt((int) left) : "");
+        if (pane == 1) updateLyricHighlight();
     }
 
     void setLabel(TextView tv, String label, String val) {
@@ -467,13 +713,13 @@ public class MainActivity extends Activity {
 
     static class Meta {
         String artist, title;
-        int kbps, hz;
+        int kbps, hz, dur;
         Bitmap art;
     }
 
     void onTrackChanged() {
         int n = s.list.size();
-        tvHeader.setText("Daftar Lagu (" + n + ")");
+        updateHeader();
         if (n == 0 || s.index >= n) {
             setLabel(tvArtist, "Artist: ", "-");
             setLabel(tvTitle, "Title: ", "-");
@@ -481,13 +727,15 @@ public class MainActivity extends Activity {
             tvTrack.setText("Track: 0/0");
             tvBitrate.setText("");
             art.setImageDrawable(null);
+            curArt = null;
             return;
         }
         final PlayerService.Track t = s.list.get(s.index);
-        tvTrack.setText("Track: " + (s.index + 1) + "/" + n);
+        final int idx = s.index;
+        tvTrack.setText("Track: " + (idx + 1) + "/" + n);
         tvNext.setText(s.list.get(s.nextIdx < n ? s.nextIdx : 0).name);
         setLabel(tvArtist, "Artist: ", "-");
-        setLabel(tvTitle, "Title: ", t.name);
+        setLabel(tvTitle, "Title: ", (idx + 1) + ". " + t.name);
         tvBitrate.setText("");
         art.setImageDrawable(null);
 
@@ -498,23 +746,27 @@ public class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         if (s == null || s.version != ver) return;
-                        showMeta(m, t.name);
+                        showMeta(m, t.name, idx);
                     }
                 });
             }
         }).start();
+        ensureLyrics();
     }
 
-    void showMeta(Meta m, String fallback) {
+    void showMeta(Meta m, String fallback, int idx) {
         String ti = (m.title != null && m.title.trim().length() > 0) ? m.title : fallback;
         String ar = (m.artist != null && m.artist.trim().length() > 0) ? m.artist : "-";
+        curTitle = ti;
+        curArt = m.art;
         setLabel(tvArtist, "Artist: ", ar);
-        setLabel(tvTitle, "Title: ", ti);
+        setLabel(tvTitle, "Title: ", (idx + 1) + ". " + ti);
         String br = "";
         if (m.kbps > 0) br = m.kbps + "kbps";
         if (m.hz > 0) br += (br.length() > 0 ? "/" : "") + (m.hz / 1000) + "KHz";
         tvBitrate.setText(br);
         if (m.art != null) art.setImageBitmap(m.art); else art.setImageDrawable(null);
+        if (pane == 2) showArtPane();
     }
 
     Meta readMeta(String uri) {
@@ -526,21 +778,21 @@ public class MainActivity extends Activity {
             m.title = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE);
             String br = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE);
             if (br != null) m.kbps = Integer.parseInt(br) / 1000;
+            String du = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            if (du != null) m.dur = Integer.parseInt(du);
             byte[] pic = r.getEmbeddedPicture();
-            if (pic != null) {
-                BitmapFactory.Options o = new BitmapFactory.Options();
-                o.inJustDecodeBounds = true;
-                BitmapFactory.decodeByteArray(pic, 0, pic.length, o);
-                int ss = 1;
-                while (o.outWidth / ss > 400) ss *= 2;
-                BitmapFactory.Options o2 = new BitmapFactory.Options();
-                o2.inSampleSize = ss;
-                m.art = BitmapFactory.decodeByteArray(pic, 0, pic.length, o2);
-            }
+            if (pic != null) m.art = decodeScaled(pic, 400);
         } catch (Throwable e) {
         } finally {
             try { r.release(); } catch (Throwable e) { }
         }
+        try {   // gambar kustom (hasil download / insert) menggantikan gambar bawaan lagu
+            File af = PlayerService.artFile(this, uri);
+            if (af.exists()) {
+                Bitmap cb = BitmapFactory.decodeFile(af.getAbsolutePath());
+                if (cb != null) m.art = cb;
+            }
+        } catch (Throwable e) { }
         MediaExtractor ex = new MediaExtractor();
         try {
             ex.setDataSource(this, Uri.parse(uri), null);
@@ -553,7 +805,18 @@ public class MainActivity extends Activity {
         return m;
     }
 
-    // ================================================================ daftar lagu (adapter)
+    static Bitmap decodeScaled(byte[] d, int max) {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(d, 0, d.length, o);
+        int ss = 1;
+        while (Math.max(o.outWidth, o.outHeight) / ss > max) ss *= 2;
+        BitmapFactory.Options o2 = new BitmapFactory.Options();
+        o2.inSampleSize = ss;
+        return BitmapFactory.decodeByteArray(d, 0, d.length, o2);
+    }
+
+    // ================================================================ daftar lagu
 
     TextView mkRow(final int pos) {
         TextView t = new TextView(this);
@@ -570,8 +833,8 @@ public class MainActivity extends Activity {
                 if (s == null) return true;
                 new AlertDialog.Builder(MainActivity.this)
                         .setMessage("Hapus lagu ini dari daftar?\n(file asli tidak dihapus)")
-                        .setPositiveButton("Hapus", new android.content.DialogInterface.OnClickListener() {
-                            @Override public void onClick(android.content.DialogInterface d, int w) { s.removeAt(pos); }
+                        .setPositiveButton("Hapus", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) { s.removeAt(pos); }
                         })
                         .setNegativeButton("Batal", null).show();
                 return true;
@@ -591,8 +854,8 @@ public class MainActivity extends Activity {
             TextView t = (TextView) listBox.getChildAt(i);
             boolean cur = (i == s.index);
             t.setText((i + 1) + ". " + s.list.get(i).name);
-            t.setBackgroundColor(cur ? NAVY : 0xFFE9ECFB);
-            t.setTextColor(cur ? Color.WHITE : NAVY);
+            t.setBackgroundColor(cur ? SELBG : ROWBG);
+            t.setTextColor(cur ? SELTXT : TXT);
         }
         final int y = Math.max(0, s.index - 2) * dp(35);
         listScroll.post(new Runnable() {
@@ -600,37 +863,539 @@ public class MainActivity extends Activity {
         });
     }
 
+    // ================================================================ LIRIK
+
+    static class LyLine {
+        long t;
+        String s;
+        LyLine(long t, String s) { this.t = t; this.s = s; }
+    }
+
+    void ensureLyrics() {
+        if (pane != 1) return;
+        String u = curUri();
+        if (u == null) { showLyricsText(null, "Belum ada lagu"); return; }
+        if (!u.equals(lyUri)) lyricsLoad(false);
+    }
+
+    void lyricsLoad(final boolean force) {
+        final String uri = curUri();
+        if (uri == null) { showLyricsText(null, "Belum ada lagu"); return; }
+        final String trackName = s.list.get(s.index).name;
+        lyUri = uri;
+        final int req = ++lyReq;
+        showLyricsText(null, "Mencari lirik\u2026");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String raw = null;
+                boolean saved = false;
+                File f = PlayerService.lrcFile(getApplicationContext(), uri);
+                try {
+                    if (!force && f.exists()) raw = new String(readAll(new java.io.FileInputStream(f)), "UTF-8");
+                    if (raw == null) {
+                        Meta m = readMeta(uri);
+                        String t = (m.title != null && m.title.trim().length() > 0) ? m.title : stripArtist(trackName);
+                        raw = fetchLyrics(t, m.dur);
+                        if (raw != null && force) { writeBytes(f, raw.getBytes("UTF-8")); saved = true; }
+                    }
+                } catch (Throwable e) { }
+                final String fr = raw;
+                final boolean fs = saved;
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (req != lyReq) return;
+                        if (fr != null) {
+                            showLyricsText(fr, null);
+                            if (force) toast(fs ? "Lirik diunduh dan disimpan" : "Lirik ditemukan");
+                        } else {
+                            showLyricsText(null, "Lirik tidak ditemukan.\nPeriksa internet lalu tekan Download.");
+                            if (force) toast("Gagal mengunduh lirik");
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    void showLyricsText(String raw, String status) {
+        lyRaw = raw;
+        lyL.clear();
+        lyT.clear();
+        if (raw != null && raw.trim().length() > 0) parseLyrics(raw);
+        renderLyrics(status);
+    }
+
+    void parseLyrics(String raw) {
+        Pattern tp = Pattern.compile("\\[(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?\\]");
+        ArrayList<LyLine> timed = new ArrayList<LyLine>();
+        ArrayList<String> plain = new ArrayList<String>();
+        boolean any = false;
+        for (String line : raw.split("\\r?\\n")) {
+            ArrayList<Long> ts = new ArrayList<Long>();
+            int pos = 0;
+            while (true) {
+                Matcher m = tp.matcher(line);
+                m.region(pos, line.length());
+                if (!m.lookingAt()) break;
+                long ms = Long.parseLong(m.group(1)) * 60000L + Long.parseLong(m.group(2)) * 1000L;
+                String f = m.group(3);
+                if (f != null) ms += Integer.parseInt((f + "00").substring(0, 3));
+                ts.add(ms);
+                pos = m.end();
+            }
+            String text = line.substring(pos).trim();
+            if (!ts.isEmpty()) {
+                any = true;
+                if (text.length() > 0) for (Long t : ts) timed.add(new LyLine(t, text));
+            } else if (text.length() > 0 && !text.matches("^\\[[A-Za-z]+:.*\\]$")) {
+                plain.add(text);
+            }
+        }
+        lyL.clear();
+        lyT.clear();
+        if (any) {
+            Collections.sort(timed, new Comparator<LyLine>() {
+                @Override public int compare(LyLine a, LyLine b) { return a.t < b.t ? -1 : (a.t > b.t ? 1 : 0); }
+            });
+            for (LyLine l : timed) { lyT.add(l.t); lyL.add(l.s); }
+            lySynced = true;
+        } else {
+            lyL.addAll(plain);
+            lySynced = false;
+        }
+    }
+
+    void renderLyrics(String status) {
+        lyBox.removeAllViews();
+        lyViews.clear();
+        lyCur = -1;
+        if (lyL.isEmpty()) {
+            lyStatus.setText(status == null ? "" : status);
+            lyStatus.setVisibility(View.VISIBLE);
+            return;
+        }
+        lyStatus.setVisibility(View.GONE);
+        for (String line : lyL) {
+            TextView t = txt(line, 15, false);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(6), dp(6), dp(6), dp(6));
+            lyBox.addView(t, new LinearLayout.LayoutParams(-1, -2));
+            lyViews.add(t);
+        }
+        updateLyricHighlight();
+    }
+
+    int lyIndexAt(int pos) {
+        int n = lyL.size();
+        if (n == 0) return -1;
+        if (lySynced) {
+            int idx = -1;
+            long p = pos + 250;
+            for (int i = 0; i < n; i++) {
+                if (lyT.get(i) <= p) idx = i; else break;
+            }
+            return idx;
+        }
+        int d = s.dur();
+        if (d <= 0) return 0;
+        int idx = (int) ((long) pos * n / d);   // lirik tanpa waktu: perkiraan sebanding dengan durasi
+        return Math.min(n - 1, Math.max(0, idx));
+    }
+
+    void updateLyricHighlight() {
+        if (pane != 1 || lyViews.isEmpty() || s == null) return;
+        int idx = lyIndexAt(s.pos());
+        if (idx == lyCur) return;
+        lyCur = idx;
+        for (int i = 0; i < lyViews.size(); i++) {
+            TextView t = lyViews.get(i);
+            if (i == idx) {
+                t.setTextColor(HILITE);
+                t.setTypeface(Typeface.DEFAULT_BOLD);
+                t.setTextSize(17);
+                t.setAlpha(1f);
+            } else {
+                t.setTextColor(TXT);
+                t.setTypeface(Typeface.DEFAULT);
+                t.setTextSize(15);
+                t.setAlpha(i < idx ? 0.5f : 1f);
+            }
+        }
+        if (idx >= 0) {
+            final TextView cv = lyViews.get(idx);
+            lyScroll.post(new Runnable() {
+                @Override public void run() {
+                    int y = cv.getTop() - (lyScroll.getHeight() - cv.getHeight()) / 2;
+                    lyScroll.smoothScrollTo(0, Math.max(0, y));
+                }
+            });
+        }
+    }
+
+    void deleteLyrics() {
+        String u = curUri();
+        if (u == null) return;
+        File f = PlayerService.lrcFile(this, u);
+        boolean had = f.exists();
+        if (had) f.delete();
+        lyUri = u;   // jangan cari otomatis lagi untuk lagu ini sampai Download ditekan
+        lyReq++;
+        showLyricsText(null, "Lirik dihapus.\nTekan Download untuk mengambil lagi.");
+        toast(had ? "Lirik tersimpan dihapus" : "Tampilan lirik dihapus");
+    }
+
+    void saveLyricsAs() {
+        if (lyRaw == null || lyRaw.trim().length() == 0) { toast("Belum ada lirik"); return; }
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("text/plain");
+        i.putExtra(Intent.EXTRA_TITLE, safeName(curTitle.length() > 0 ? curTitle : "lirik") + ".lrc");
+        startActivityForResult(i, 4);
+    }
+
+    static String safeName(String n) {
+        String x = n.replaceAll("[\\\\/:*?\"<>|\\n\\r\\t]", " ").replaceAll("\\s+", " ").trim();
+        return x.length() > 60 ? x.substring(0, 60).trim() : (x.length() == 0 ? "lagu" : x);
+    }
+
+    static String stripArtist(String n) {
+        int i = n.lastIndexOf(" \u2014 ");
+        return i > 0 ? n.substring(0, i) : n;
+    }
+
+    static String cleanQuery(String s) {
+        if (s == null) return "";
+        int bar = s.indexOf('|');
+        if (bar > 0) s = s.substring(0, bar);
+        s = s.replaceAll("\\([^)]*\\)", " ").replaceAll("\\[[^\\]]*\\]", " ");
+        s = s.replaceAll("(?i)\\b(official|video|music|lyrics?|lirik|hd|hq|quality|audio|mv|clip|drum cover|cover|full album)\\b", " ");
+        return s.replaceAll("\\s+", " ").trim();
+    }
+
+    static String enc(String s) {
+        try { return URLEncoder.encode(s, "UTF-8"); } catch (Exception e) { return s; }
+    }
+
+    String fetchLyrics(String title, int durMs) {
+        String c = cleanQuery(title);
+        if (c.length() == 0) return null;
+        ArrayList<String> urls = new ArrayList<String>();
+        String base = "https://lrclib.net/api/search?";
+        int dash = c.indexOf(" - ");
+        if (dash > 0) {
+            String a = c.substring(0, dash).trim(), t = c.substring(dash + 3).trim();
+            urls.add(base + "track_name=" + enc(t) + "&artist_name=" + enc(a));
+            urls.add(base + "q=" + enc(a + " " + t));
+            urls.add(base + "q=" + enc(t));
+        } else {
+            urls.add(base + "q=" + enc(c));
+        }
+        for (String u : urls) {
+            try {
+                JSONArray arr = new JSONArray(httpText(u));
+                String best = pickLyrics(arr, durMs);
+                if (best != null) return best;
+            } catch (Throwable e) { }
+        }
+        return null;
+    }
+
+    String pickLyrics(JSONArray arr, int durMs) throws Exception {
+        String bestSynced = null, anyPlain = null;
+        double bestDiff = 1e9;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            String sy = o.isNull("syncedLyrics") ? "" : o.optString("syncedLyrics", "");
+            String pl = o.isNull("plainLyrics") ? "" : o.optString("plainLyrics", "");
+            double d = o.optDouble("duration", 0);
+            double diff = (durMs > 0 && d > 0) ? Math.abs(d - durMs / 1000.0) : 0;
+            if (sy.trim().length() > 0) {
+                if (diff < bestDiff) { bestDiff = diff; bestSynced = sy; }
+            } else if (pl.trim().length() > 0 && anyPlain == null) {
+                anyPlain = pl;
+            }
+        }
+        return bestSynced != null ? bestSynced : anyPlain;
+    }
+
+    // ================================================================ ALBUM ART
+
+    void showArtPane() {
+        if (curArt != null) artBig.setImageBitmap(curArt); else artBig.setImageDrawable(null);
+        String u = curUri();
+        boolean custom = u != null && PlayerService.artFile(this, u).exists();
+        artStatus.setText(custom ? "Gambar kustom (tersimpan di aplikasi)"
+                : (curArt != null ? "Gambar dari file lagu" : "Belum ada Album Art \u2014 tekan Download atau Insert"));
+    }
+
+    void reloadMeta() {
+        lastVersion = -1;
+        if (PlayerService.inst != null) PlayerService.inst.refreshMeta();
+        refresh();
+    }
+
+    void artDownload() {
+        final String uri = curUri();
+        if (uri == null) { toast("Belum ada lagu"); return; }
+        final String trackName = s.list.get(s.index).name;
+        artStatus.setText("Mencari Album Art\u2026");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                boolean ok = false;
+                try {
+                    Meta m = readMeta(uri);
+                    String t = (m.title != null && m.title.trim().length() > 0) ? m.title : stripArtist(trackName);
+                    byte[] b = fetchArt(t);
+                    if (b != null) { writeBytes(PlayerService.artFile(getApplicationContext(), uri), b); ok = true; }
+                } catch (Throwable e) { }
+                final boolean fok = ok;
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (fok) { toast("Album Art diunduh"); reloadMeta(); }
+                        else { toast("Album Art tidak ditemukan"); showArtPane(); }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    byte[] fetchArt(String title) {
+        String q = cleanQuery(title).replace(" - ", " ");
+        if (q.length() == 0) return null;
+        try {
+            JSONArray r = new JSONObject(httpText("https://itunes.apple.com/search?media=music&entity=song&limit=5&term="
+                    + enc(q))).getJSONArray("results");
+            for (int i = 0; i < r.length(); i++) {
+                String u = r.getJSONObject(i).optString("artworkUrl100", "");
+                if (u.length() == 0) continue;
+                byte[] b = httpBytes(u.replace("100x100bb", "600x600bb"));
+                if (b != null && decodeScaled(b, 200) != null) return b;
+            }
+        } catch (Throwable e) { }
+        try {
+            JSONArray r = new JSONObject(httpText("https://api.deezer.com/search?limit=3&q=" + enc(q))).getJSONArray("data");
+            for (int i = 0; i < r.length(); i++) {
+                String u = r.getJSONObject(i).getJSONObject("album").optString("cover_big", "");
+                if (u.length() == 0) continue;
+                byte[] b = httpBytes(u);
+                if (b != null && decodeScaled(b, 200) != null) return b;
+            }
+        } catch (Throwable e) { }
+        return null;
+    }
+
+    void artInsert() {
+        if (curUri() == null) { toast("Belum ada lagu"); return; }
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("image/*");
+        startActivityForResult(i, 5);
+    }
+
+    void artSaveAs() {
+        if (curArt == null) { toast("Belum ada Album Art"); return; }
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("image/jpeg");
+        i.putExtra(Intent.EXTRA_TITLE, safeName(curTitle.length() > 0 ? curTitle : "albumart") + ".jpg");
+        startActivityForResult(i, 6);
+    }
+
+    void artDelete() {
+        String u = curUri();
+        if (u == null) return;
+        File f = PlayerService.artFile(this, u);
+        if (f.exists()) { f.delete(); toast("Gambar kustom dihapus"); reloadMeta(); }
+        else toast("Tidak ada gambar kustom (gambar bawaan lagu tidak dihapus)");
+    }
+
+    // ================================================================ jaringan & berkas
+
+    static byte[] readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] b = new byte[8192];
+        int n;
+        while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+        in.close();
+        return bo.toByteArray();
+    }
+
+    static void writeBytes(File f, byte[] b) throws IOException {
+        File p = f.getParentFile();
+        if (p != null) p.mkdirs();
+        FileOutputStream fo = new FileOutputStream(f);
+        fo.write(b);
+        fo.close();
+    }
+
+    static byte[] httpBytes(String u) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
+        c.setConnectTimeout(10000);
+        c.setReadTimeout(15000);
+        c.setInstanceFollowRedirects(true);
+        c.setRequestProperty("User-Agent", "LCGJukebox/2.0 (Android; hiburan pribadi)");
+        try {
+            if (c.getResponseCode() != 200) return null;
+            return readAll(c.getInputStream());
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    static String httpText(String u) throws IOException {
+        byte[] b = httpBytes(u);
+        return b == null ? null : new String(b, "UTF-8");
+    }
+
+    void writeUri(Uri u, byte[] b) {
+        try {
+            OutputStream o = getContentResolver().openOutputStream(u);
+            o.write(b);
+            o.close();
+            toast("Tersimpan");
+        } catch (Throwable e) {
+            toast("Gagal menyimpan");
+        }
+    }
+
+    // ================================================================ SKIN: dialog
+
+    ArrayList<Skin> loadCustomSkins() {
+        ArrayList<Skin> r = new ArrayList<Skin>();
+        try {
+            String j = getSharedPreferences("lcg", MODE_PRIVATE).getString("skins_custom", "[]");
+            JSONArray a = new JSONArray(j);
+            for (int i = 0; i < a.length(); i++) r.add(skinFrom(a.getJSONObject(i)));
+        } catch (Throwable e) { }
+        return r;
+    }
+
+    void storeCustomSkins(ArrayList<Skin> l) {
+        try {
+            JSONArray a = new JSONArray();
+            for (Skin k : l) a.put(new JSONObject(skinJson(k)));
+            getSharedPreferences("lcg", MODE_PRIVATE).edit().putString("skins_custom", a.toString()).apply();
+        } catch (Throwable e) { }
+    }
+
+    void useSkin(Skin k) {
+        applyColors(k.c);
+        try {
+            getSharedPreferences("lcg", MODE_PRIVATE).edit().putString("skin_cur", skinJson(k)).apply();
+        } catch (Throwable e) { }
+        buildUi();
+        lastVersion = -1;
+        refresh();
+        toast("Skin: " + k.name);
+    }
+
+    void skinDialog() {
+        final ArrayList<Skin> pick = new ArrayList<Skin>();
+        final ArrayList<String> labels = new ArrayList<String>();
+        for (Skin k : SKINS) { pick.add(k); labels.add("[" + k.group + "]  " + k.name); }
+        for (Skin k : loadCustomSkins()) { pick.add(k); labels.add("[Saya]  " + k.name); }
+        final int count = pick.size();
+        labels.add("Save as skin\u2026");
+        labels.add("Buka skin dari file\u2026");
+        labels.add("Hapus semua skin saya");
+        new AlertDialog.Builder(this).setTitle("Skin")
+                .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        if (w < count) useSkin(pick.get(w));
+                        else if (w == count) saveAsSkinDialog();
+                        else if (w == count + 1) {
+                            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                            i.addCategory(Intent.CATEGORY_OPENABLE);
+                            i.setType("*/*");
+                            startActivityForResult(i, 8);
+                        } else {
+                            storeCustomSkins(new ArrayList<Skin>());
+                            toast("Skin saya dihapus");
+                        }
+                    }
+                }).show();
+    }
+
+    void saveAsSkinDialog() {
+        final EditText e = new EditText(this);
+        e.setHint("nama skin");
+        e.setText("Skin saya " + (loadCustomSkins().size() + 1));
+        new AlertDialog.Builder(this).setTitle("Save as skin").setView(e)
+                .setPositiveButton("Simpan di aplikasi", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        String nm = e.getText().toString().trim();
+                        if (nm.length() == 0) nm = "Skin saya";
+                        ArrayList<Skin> l = loadCustomSkins();
+                        l.add(new Skin(nm, "Saya", currentColors()));
+                        storeCustomSkins(l);
+                        toast("Skin \"" + nm + "\" disimpan");
+                    }
+                })
+                .setNeutralButton("Simpan ke file", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        String nm = e.getText().toString().trim();
+                        if (nm.length() == 0) nm = "Skin saya";
+                        try { pendingSkinJson = skinJson(new Skin(nm, "Saya", currentColors())); }
+                        catch (Throwable t) { return; }
+                        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                        i.addCategory(Intent.CATEGORY_OPENABLE);
+                        i.setType("application/json");
+                        i.putExtra(Intent.EXTRA_TITLE, safeName(nm) + ".lcgskin.json");
+                        startActivityForResult(i, 7);
+                    }
+                })
+                .setNegativeButton("Batal", null).show();
+    }
+
     // ================================================================ menu & dialog
 
     void menuDialog() {
-        final String[] it = {"Tambah lagu", "Tambah folder", "Cari semua lagu di HP", "Timer pemutaran", "Hapus semua lagu", "Tetap jalan saat HP terkunci", "Tentang"};
-        new AlertDialog.Builder(this).setTitle("Menu").setItems(it, new android.content.DialogInterface.OnClickListener() {
-            @Override public void onClick(android.content.DialogInterface d, int w) {
-                if (w == 0) {
+        final String[] it = {"Tambah lagu", "Tambah folder", "Cari semua lagu di HP", "Skin", "Lirik", "Album Art",
+                "Timer pemutaran", "Tetap jalan saat HP terkunci", "Hapus daftar", "Tentang"};
+        ArrayAdapter<String> ad = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, it) {
+            @Override public View getView(int p, View cv, ViewGroup parent) {
+                View v = super.getView(p, cv, parent);
+                TextView t = (TextView) v;
+                boolean red = it[p].equals("Hapus daftar");
+                t.setTextColor(red ? 0xFFD32F2F : 0xFF222222);
+                t.setTypeface(red ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                return v;
+            }
+        };
+        new AlertDialog.Builder(this).setTitle("Menu").setAdapter(ad, new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int w) {
+                String sel = it[w];
+                if (sel.equals("Tambah lagu")) {
                     Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                     i.addCategory(Intent.CATEGORY_OPENABLE);
                     i.setType("audio/*");
                     i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                     i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                     startActivityForResult(i, 1);
-                } else if (w == 1) {
+                } else if (sel.equals("Tambah folder")) {
                     Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
                     i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                     startActivityForResult(i, 2);
-                } else if (w == 2) {
+                } else if (sel.equals("Cari semua lagu di HP")) {
                     scanAllWithPermission();
-                } else if (w == 3) {
+                } else if (sel.equals("Skin")) {
+                    skinDialog();
+                } else if (sel.equals("Lirik")) {
+                    setPane(1);
+                } else if (sel.equals("Album Art")) {
+                    setPane(2);
+                } else if (sel.equals("Timer pemutaran")) {
                     timerDialog();
-                } else if (w == 4) {
+                } else if (sel.equals("Tetap jalan saat HP terkunci")) {
+                    keepAliveDialog();
+                } else if (sel.equals("Hapus daftar")) {
                     new AlertDialog.Builder(MainActivity.this)
                             .setMessage("Hapus semua lagu dari daftar?\n(file asli tidak dihapus)")
-                            .setPositiveButton("Hapus", new android.content.DialogInterface.OnClickListener() {
-                                @Override public void onClick(android.content.DialogInterface d2, int w2) {
+                            .setPositiveButton("Hapus", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d2, int w2) {
                                     if (s != null) s.clearAll();
                                 }
                             }).setNegativeButton("Batal", null).show();
-                } else if (w == 5) {
-                    keepAliveDialog();
                 } else {
                     new AlertDialog.Builder(MainActivity.this)
                             .setTitle("LCG Jukebox Extended")
@@ -644,8 +1409,8 @@ public class MainActivity extends Activity {
     void timerDialog() {
         if (s == null) return;
         final String[] it = {"10 menit", "15 menit", "30 menit", "1 jam", "Atur sendiri\u2026", "Batalkan timer"};
-        new AlertDialog.Builder(this).setTitle("Timer pemutaran").setItems(it, new android.content.DialogInterface.OnClickListener() {
-            @Override public void onClick(android.content.DialogInterface d, int w) {
+        new AlertDialog.Builder(this).setTitle("Timer pemutaran").setItems(it, new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int w) {
                 int[] m = {10, 15, 30, 60};
                 if (w < 4) { s.setSleep(m[w]); toast("Musik akan berhenti " + it[w] + " lagi"); }
                 else if (w == 4) customTimer();
@@ -659,8 +1424,8 @@ public class MainActivity extends Activity {
         e.setInputType(InputType.TYPE_CLASS_NUMBER);
         e.setHint("jumlah menit");
         new AlertDialog.Builder(this).setTitle("Atur timer").setView(e)
-                .setPositiveButton("Mulai", new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                .setPositiveButton("Mulai", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
                         try {
                             int m = Integer.parseInt(e.getText().toString().trim());
                             if (m > 0 && m <= 1440 && s != null) { s.setSleep(m); toast("Timer " + m + " menit"); }
@@ -688,7 +1453,7 @@ public class MainActivity extends Activity {
     }
 
     void askBatteryOnce() {
-        android.content.SharedPreferences sp = getSharedPreferences("lcg", MODE_PRIVATE);
+        SharedPreferences sp = getSharedPreferences("lcg", MODE_PRIVATE);
         if (!sp.getBoolean("bat_asked", false) && !batteryFree()) {
             sp.edit().putBoolean("bat_asked", true).apply();
             requestBatteryFree();
@@ -704,11 +1469,11 @@ public class MainActivity extends Activity {
                         + "2. Di HP Xiaomi/Redmi: Info aplikasi \u2192 Hemat baterai \u2192 Tanpa pembatasan, "
                         + "dan aktifkan Mulai otomatis.\n"
                         + "3. Kunci aplikasi di layar Recent agar tidak ikut dibersihkan.")
-                .setPositiveButton("Izinkan di latar", new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) { requestBatteryFree(); }
+                .setPositiveButton("Izinkan di latar", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { requestBatteryFree(); }
                 })
-                .setNeutralButton("Info aplikasi", new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                .setNeutralButton("Info aplikasi", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
                         try {
                             startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                                     Uri.parse("package:" + getPackageName())));
@@ -829,6 +1594,50 @@ public class MainActivity extends Activity {
                     finishAdd(fl);
                 }
             }).start();
+        } else if (req == 4) {                       // simpan lirik ke file
+            if (data.getData() != null && lyRaw != null) {
+                try { writeUri(data.getData(), lyRaw.getBytes("UTF-8")); } catch (Throwable e) { }
+            }
+        } else if (req == 5) {                       // sisipkan gambar
+            Uri u = data.getData();
+            String cu = curUri();
+            if (u == null || cu == null) return;
+            try {
+                byte[] raw = readAll(getContentResolver().openInputStream(u));
+                Bitmap bm = decodeScaled(raw, 800);
+                if (bm == null) { toast("Gambar tidak bisa dibaca"); return; }
+                File f = PlayerService.artFile(this, cu);
+                f.getParentFile().mkdirs();
+                FileOutputStream fo = new FileOutputStream(f);
+                bm.compress(Bitmap.CompressFormat.JPEG, 90, fo);
+                fo.close();
+                toast("Gambar disisipkan");
+                reloadMeta();
+            } catch (Throwable e) {
+                toast("Gagal menyisipkan gambar");
+            }
+        } else if (req == 6) {                       // simpan Album Art ke file
+            if (data.getData() != null && curArt != null) {
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                curArt.compress(Bitmap.CompressFormat.JPEG, 92, bo);
+                writeUri(data.getData(), bo.toByteArray());
+            }
+        } else if (req == 7) {                       // simpan skin ke file
+            if (data.getData() != null && pendingSkinJson != null) {
+                try { writeUri(data.getData(), pendingSkinJson.getBytes("UTF-8")); } catch (Throwable e) { }
+            }
+        } else if (req == 8) {                       // buka skin dari file
+            Uri u = data.getData();
+            if (u == null) return;
+            try {
+                Skin k = skinFrom(new JSONObject(new String(readAll(getContentResolver().openInputStream(u)), "UTF-8")));
+                ArrayList<Skin> l = loadCustomSkins();
+                l.add(k);
+                storeCustomSkins(l);
+                useSkin(k);
+            } catch (Throwable e) {
+                toast("File skin tidak valid");
+            }
         }
     }
 
@@ -915,7 +1724,6 @@ public class MainActivity extends Activity {
 
         WaveView(Context c) {
             super(c);
-            line.setColor(Color.WHITE);
             line.setStyle(Paint.Style.STROKE);
             line.setStrokeWidth(2f * c.getResources().getDisplayMetrics().density);
         }
@@ -923,6 +1731,7 @@ public class MainActivity extends Activity {
         void setData(byte[] w) { d = w; invalidate(); }
 
         @Override protected void onDraw(Canvas c) {
+            line.setColor(WAVELINE);
             float w = getWidth(), hh = getHeight(), pad = 10 * getResources().getDisplayMetrics().density;
             if (d == null || d.length < 2) {
                 c.drawLine(pad, hh / 2, w - pad, hh / 2, line);
@@ -939,7 +1748,51 @@ public class MainActivity extends Activity {
         }
     }
 
-    // tombol kendali putih seperti gambar: sebelumnya, putar, jeda, berikutnya
+    static class VolView extends View {
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        int level = 0;
+
+        VolView(Context c) { super(c); }
+
+        void setLevel(int l) {
+            if (l != level) { level = l; invalidate(); }
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), hh = getHeight(), bh = hh / 10f;
+            for (int i = 0; i < 10; i++) {          // i = 0 baris paling atas (paling lebar)
+                boolean lit = (9 - i) < level;
+                p.setColor(lit ? ON : VOLOFF);
+                float bw = w * (1f - 0.05f * i);
+                c.drawRect(0, i * bh + 1, bw, (i + 1) * bh - 2, p);
+            }
+        }
+    }
+
+    static class Dot extends View {
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        boolean on;
+
+        Dot(Context c) { super(c); }
+
+        void setOn(boolean o) {
+            if (o != on) { on = o; invalidate(); }
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float st = 2 * getResources().getDisplayMetrics().density;
+            float r = Math.min(getWidth(), getHeight()) / 2f - st;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(on ? ON : BTN);
+            c.drawCircle(getWidth() / 2f, getHeight() / 2f, r, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(st);
+            p.setColor(STROKE);
+            c.drawCircle(getWidth() / 2f, getHeight() / 2f, r, p);
+        }
+    }
+
+    // tombol kendali putih: sebelumnya, putar, jeda, berikutnya
     static class TransportIcon extends View {
         static final int PREV = 0, PLAY = 1, PAUSE = 2, NEXT = 3;
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -948,7 +1801,6 @@ public class MainActivity extends Activity {
         TransportIcon(Context c, int t) {
             super(c);
             type = t;
-            p.setColor(Color.WHITE);
             p.setStyle(Paint.Style.FILL);
         }
 
@@ -957,6 +1809,7 @@ public class MainActivity extends Activity {
         }
 
         @Override protected void onDraw(Canvas c) {
+            p.setColor(BAR_TXT);
             float w = getWidth(), hh = getHeight();
             float H = Math.min(w, hh) * 0.42f;
             float cx = w / 2f, cy = hh / 2f;
@@ -993,6 +1846,27 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ikon lirik (kiri bar judul): baris teks dengan satu baris disorot
+    static class LyricsIcon extends View {
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        LyricsIcon(Context c) { super(c); }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), hh = getHeight(), m = Math.min(w, hh);
+            float cx = w / 2f, cy = hh / 2f;
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeWidth(m * 0.085f);
+            float[] len = {0.52f, 0.62f, 0.40f, 0.56f};
+            for (int i = 0; i < 4; i++) {
+                float y = cy + (i - 1.5f) * m * 0.19f;
+                p.setColor(i == 1 ? HILITE : STROKE);
+                c.drawLine(cx - len[i] * m / 2f, y, cx + len[i] * m / 2f, y, p);
+            }
+        }
+    }
+
     static class TimerIcon extends View {
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -1001,61 +1875,17 @@ public class MainActivity extends Activity {
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), hh = getHeight(), m = Math.min(w, hh);
             float cx = w / 2f, cy = hh / 2f + m * 0.07f, r = m * 0.30f, sw = m * 0.075f;
-            p.setColor(NAVY);
+            p.setColor(STROKE);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(sw);
             p.setStrokeCap(Paint.Cap.ROUND);
             c.drawCircle(cx, cy, r, p);
-            c.drawLine(cx, cy - r, cx, cy - r - m * 0.09f, p);                       // batang atas
-            c.drawLine(cx - m * 0.10f, cy - r - m * 0.10f, cx + m * 0.10f, cy - r - m * 0.10f, p); // tombol atas
-            c.drawLine(cx + r * 0.72f, cy - r * 0.72f, cx + r * 0.95f, cy - r * 0.95f, p);        // tombol samping
-            c.drawLine(cx, cy, cx + r * 0.50f, cy - r * 0.45f, p);                   // jarum
+            c.drawLine(cx, cy - r, cx, cy - r - m * 0.09f, p);
+            c.drawLine(cx - m * 0.10f, cy - r - m * 0.10f, cx + m * 0.10f, cy - r - m * 0.10f, p);
+            c.drawLine(cx + r * 0.72f, cy - r * 0.72f, cx + r * 0.95f, cy - r * 0.95f, p);
+            c.drawLine(cx, cy, cx + r * 0.50f, cy - r * 0.45f, p);
             p.setStyle(Paint.Style.FILL);
             c.drawCircle(cx, cy, sw * 0.8f, p);
-        }
-    }
-
-    static class VolView extends View {
-        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        int level = 0;
-
-        VolView(Context c) { super(c); }
-
-        void setLevel(int l) {
-            if (l != level) { level = l; invalidate(); }
-        }
-
-        @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), hh = getHeight(), bh = hh / 10f;
-            for (int i = 0; i < 10; i++) {          // i = 0 baris paling atas (paling lebar)
-                boolean lit = (9 - i) < level;
-                p.setColor(lit ? GREEN : 0xFF4A5278);
-                float bw = w * (1f - 0.05f * i);
-                c.drawRect(0, i * bh + 1, bw, (i + 1) * bh - 2, p);
-            }
-        }
-    }
-
-    static class Dot extends View {
-        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        boolean on;
-
-        Dot(Context c) { super(c); }
-
-        void setOn(boolean o) {
-            if (o != on) { on = o; invalidate(); }
-        }
-
-        @Override protected void onDraw(Canvas c) {
-            float st = 2 * getResources().getDisplayMetrics().density;
-            float r = Math.min(getWidth(), getHeight()) / 2f - st;
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(on ? GREEN : RED);
-            c.drawCircle(getWidth() / 2f, getHeight() / 2f, r, p);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(st);
-            p.setColor(NAVY);
-            c.drawCircle(getWidth() / 2f, getHeight() / 2f, r, p);
         }
     }
 }

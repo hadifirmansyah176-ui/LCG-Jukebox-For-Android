@@ -30,6 +30,8 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 
+import java.io.File;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -44,6 +46,31 @@ public class PlayerService extends Service {
     }
 
     public static PlayerService inst;
+
+    // ---- berkas lirik & gambar kustom (dipakai juga oleh MainActivity)
+    static String md5(String s) {
+        try {
+            byte[] d = MessageDigest.getInstance("MD5").digest(s.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : d) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(s.hashCode());
+        }
+    }
+
+    public static File lrcFile(Context c, String uri) {
+        return new File(new File(c.getFilesDir(), "lirik"), md5(uri) + ".lrc");
+    }
+
+    public static File artFile(Context c, String uri) {
+        return new File(new File(c.getFilesDir(), "art"), md5(uri) + ".jpg");
+    }
+
+    public void refreshMeta() {
+        if (list.isEmpty() || index >= list.size()) return;
+        fetchMeta(list.get(index).uri, ++loadId);
+    }
 
     public final ArrayList<Track> list = new ArrayList<Track>();
     public int index = 0;
@@ -437,6 +464,20 @@ public class PlayerService extends Service {
                 } finally {
                     try { r.release(); } catch (Throwable e) { }
                 }
+                try {   // gambar kustom menggantikan gambar bawaan lagu
+                    File af = artFile(getApplicationContext(), uri);
+                    if (af.exists()) {
+                        BitmapFactory.Options o = new BitmapFactory.Options();
+                        o.inJustDecodeBounds = true;
+                        BitmapFactory.decodeFile(af.getAbsolutePath(), o);
+                        int ss = 1;
+                        while (Math.max(o.outWidth, o.outHeight) / ss > 300) ss *= 2;
+                        BitmapFactory.Options o2 = new BitmapFactory.Options();
+                        o2.inSampleSize = ss;
+                        Bitmap cb = BitmapFactory.decodeFile(af.getAbsolutePath(), o2);
+                        if (cb != null) bm = cb;
+                    }
+                } catch (Throwable e) { }
                 final String ft = t, fa = a;
                 final Bitmap fb = bm;
                 h.post(new Runnable() {
