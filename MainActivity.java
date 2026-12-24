@@ -191,6 +191,8 @@ public class MainActivity extends Activity {
     final ArrayList<TextView> lyViews = new ArrayList<TextView>();
     boolean lySynced;
     String lyRaw, lyUri, pendingSkinJson;
+    String pendSaveUri;      // lagu yang sedang disimpan ke file (untuk ulang setelah izin)
+    byte[] pendSaveImg;
     int lyCur = -1, lyReq = 0;
     boolean lyRun = true;               // lirik berjalan (sorot + gulir otomatis) ON/OFF
     TextView btnLyRun;
@@ -309,7 +311,8 @@ public class MainActivity extends Activity {
         r.setPadding(dp(4), dp(4), dp(4), dp(4));
         r.setBackgroundColor(ROWBG);
         for (TextView t : bs) {
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1f);
+            float wgt = (t.getTag() instanceof Float) ? (Float) t.getTag() : 1f;
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, wgt);
             p.setMargins(dp(2), 0, dp(2), 0);
             r.addView(t, p);
         }
@@ -581,7 +584,7 @@ public class MainActivity extends Activity {
         lyricPane.setBackgroundColor(PANEL);
         lyricPane.addView(toolbar(
                 tbtn("Download", false, new View.OnClickListener() {
-                    @Override public void onClick(View v) { lyricsLoad(true); }
+                    @Override public void onClick(View v) { lyricsPick(null); }
                 }),
                 tbtn("Save as", false, new View.OnClickListener() {
                     @Override public void onClick(View v) { saveLyricsAs(); }
@@ -626,19 +629,24 @@ public class MainActivity extends Activity {
         artPane = new LinearLayout(this);
         artPane.setOrientation(LinearLayout.VERTICAL);
         artPane.setBackgroundColor(PANEL);
-        artPane.addView(toolbar(
-                tbtn("Download", false, new View.OnClickListener() {
-                    @Override public void onClick(View v) { artDownload(); }
-                }),
-                tbtn("Insert", false, new View.OnClickListener() {
-                    @Override public void onClick(View v) { artInsert(); }
-                }),
-                tbtn("Save as", false, new View.OnClickListener() {
-                    @Override public void onClick(View v) { artSaveAs(); }
-                }),
-                tbtn("Hapus", true, new View.OnClickListener() {
-                    @Override public void onClick(View v) { artDelete(); }
-                })), new LinearLayout.LayoutParams(-1, dp(40)));
+        TextView aIns = tbtn("Insert Picture", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { artInsert(); }
+        });
+        TextView aDl = tbtn("Download", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { artDownload(); }
+        });
+        TextView aSv = tbtn("Save", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { artSaveToFile(); }
+        });
+        TextView aSa = tbtn("Save As", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { artSaveAs(); }
+        });
+        TextView aDel = tbtn("Delete", true, new View.OnClickListener() {
+            @Override public void onClick(View v) { artDelete(); }
+        });
+        for (TextView t : new TextView[]{aIns, aDl, aSv, aSa, aDel}) t.setTextSize(10);
+        aIns.setTag(1.7f);
+        artPane.addView(toolbar(aIns, aDl, aSv, aSa, aDel), new LinearLayout.LayoutParams(-1, dp(40)));
         artBig = new ImageView(this);
         artBig.setScaleType(ImageView.ScaleType.FIT_CENTER);
         artBig.setPadding(dp(8), dp(8), dp(8), dp(8));
@@ -692,6 +700,8 @@ public class MainActivity extends Activity {
         artPane.setVisibility(p == 2 ? View.VISIBLE : View.GONE);
         updateHeader();
         lyCur = -1;
+        if (p == 1) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (p == 1) ensureLyrics();
         if (p == 2) showArtPane();
     }
@@ -837,6 +847,7 @@ public class MainActivity extends Activity {
                 if (cb != null) m.art = cb;
             }
         } catch (Throwable e) { }
+        try { if (PlayerService.noArtFile(this, uri).exists()) m.art = null; } catch (Throwable e) { }
         MediaExtractor ex = new MediaExtractor();
         try {
             ex.setDataSource(this, Uri.parse(uri), null);
@@ -959,6 +970,129 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    // ---- Download: cari beberapa kandidat lirik lalu pilih yang pas
+    static class Cand {
+        String track, artist, synced, plain;
+        double dur, diff;
+        boolean hasSynced() { return synced != null && synced.trim().length() > 0; }
+        String raw() { return hasSynced() ? synced : plain; }
+    }
+
+    ArrayList<Cand> fetchCandidates(String title, String manual, int durMs) {
+        ArrayList<String> urls = new ArrayList<String>();
+        String base = "https://lrclib.net/api/search?";
+        if (manual != null && manual.trim().length() > 0) {
+            urls.add(base + "q=" + enc(manual.trim()));
+        } else {
+            String c = cleanQuery(title);
+            if (c.length() == 0) return new ArrayList<Cand>();
+            int dash = c.indexOf(" - ");
+            if (dash > 0) {
+                String a = c.substring(0, dash).trim(), t = c.substring(dash + 3).trim();
+                urls.add(base + "track_name=" + enc(t) + "&artist_name=" + enc(a));
+                urls.add(base + "q=" + enc(a + " " + t));
+                urls.add(base + "q=" + enc(t));
+            } else {
+                urls.add(base + "q=" + enc(c));
+            }
+        }
+        ArrayList<Cand> out = new ArrayList<Cand>();
+        java.util.HashSet<String> seen = new java.util.HashSet<String>();
+        for (String u : urls) {
+            try {
+                JSONArray arr = new JSONArray(httpText(u));
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    String sy = o.isNull("syncedLyrics") ? "" : o.optString("syncedLyrics", "");
+                    String pl = o.isNull("plainLyrics") ? "" : o.optString("plainLyrics", "");
+                    if (sy.trim().length() == 0 && pl.trim().length() == 0) continue;
+                    String key = o.optString("id", "") + "|" + o.optString("trackName", "") + "|" + o.optString("artistName", "");
+                    if (!seen.add(key)) continue;
+                    Cand k = new Cand();
+                    k.track = o.optString("trackName", "?");
+                    k.artist = o.optString("artistName", "?");
+                    k.synced = sy;
+                    k.plain = pl;
+                    k.dur = o.optDouble("duration", 0);
+                    k.diff = (durMs > 0 && k.dur > 0) ? Math.abs(k.dur - durMs / 1000.0) : 9999;
+                    out.add(k);
+                }
+            } catch (Throwable e) { }
+        }
+        Collections.sort(out, new Comparator<Cand>() {
+            @Override public int compare(Cand a, Cand b) {
+                if (a.hasSynced() != b.hasSynced()) return a.hasSynced() ? -1 : 1;
+                return a.diff < b.diff ? -1 : (a.diff > b.diff ? 1 : 0);
+            }
+        });
+        while (out.size() > 15) out.remove(out.size() - 1);
+        return out;
+    }
+
+    void lyricsPick(final String manual) {
+        final String uri = curUri();
+        if (uri == null) { toast("Belum ada lagu"); return; }
+        final String trackName = s.list.get(s.index).name;
+        toast("Mencari lirik yang pas\u2026");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                ArrayList<Cand> found = null;
+                String t = "";
+                try {
+                    Meta m = readMeta(uri);
+                    t = (m.title != null && m.title.trim().length() > 0) ? m.title : stripArtist(trackName);
+                    found = fetchCandidates(t, manual, m.dur);
+                } catch (Throwable e) { }
+                final ArrayList<Cand> fl = (found == null) ? new ArrayList<Cand>() : found;
+                final String fq = (manual != null && manual.trim().length() > 0) ? manual.trim() : cleanQuery(t);
+                runOnUiThread(new Runnable() {
+                    @Override public void run() { showCandDialog(uri, fl, fq); }
+                });
+            }
+        }).start();
+    }
+
+    void showCandDialog(final String uri, final ArrayList<Cand> list, final String query) {
+        if (list.isEmpty()) {
+            toast("Lirik tidak ditemukan. Coba cari manual");
+            manualSearchDialog(query);
+            return;
+        }
+        String[] labels = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            Cand k = list.get(i);
+            String d = k.dur > 0 ? fmt((int) (k.dur * 1000)) : "?";
+            labels[i] = k.artist + " \u2014 " + k.track + "\n" + d + (k.hasSynced() ? "  \u2022 berwaktu" : "  \u2022 teks saja");
+        }
+        new AlertDialog.Builder(this).setTitle("Pilih lirik yang pas")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        String raw = list.get(w).raw();
+                        try { writeBytes(PlayerService.lrcFile(MainActivity.this, uri), raw.getBytes("UTF-8")); }
+                        catch (Throwable e) { }
+                        if (uri.equals(curUri())) { lyUri = uri; lyReq++; showLyricsText(raw, null); }
+                        toast("Lirik disimpan");
+                    }
+                })
+                .setNeutralButton("Cari manual\u2026", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { manualSearchDialog(query); }
+                })
+                .setNegativeButton("Batal", null).show();
+    }
+
+    void manualSearchDialog(String q) {
+        final EditText e = new EditText(this);
+        e.setText(q);
+        e.setSingleLine(true);
+        e.setHint("judul lagu / artis");
+        new AlertDialog.Builder(this).setTitle("Cari lirik")
+                .setView(e)
+                .setPositiveButton("Cari", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { lyricsPick(e.getText().toString()); }
+                })
+                .setNegativeButton("Batal", null).show();
     }
 
     void showLyricsText(String raw, String status) {
@@ -1192,7 +1326,9 @@ public class MainActivity extends Activity {
         if (curArt != null) artBig.setImageBitmap(curArt); else artBig.setImageDrawable(null);
         String u = curUri();
         boolean custom = u != null && PlayerService.artFile(this, u).exists();
-        artStatus.setText(custom ? "Gambar kustom (tersimpan di aplikasi)"
+        boolean none = u != null && PlayerService.noArtFile(this, u).exists();
+        artStatus.setText(none ? "Gambar dihapus"
+                : custom ? "Gambar kustom (tersimpan di aplikasi)"
                 : (curArt != null ? "Gambar dari file lagu" : "Belum ada Album Art \u2014 tekan Download atau Insert"));
     }
 
@@ -1207,6 +1343,7 @@ public class MainActivity extends Activity {
         if (uri == null) { toast("Belum ada lagu"); return; }
         final String trackName = s.list.get(s.index).name;
         artStatus.setText("Mencari Album Art\u2026");
+        final byte[][] hold = new byte[1][];
         new Thread(new Runnable() {
             @Override public void run() {
                 boolean ok = false;
@@ -1214,12 +1351,17 @@ public class MainActivity extends Activity {
                     Meta m = readMeta(uri);
                     String t = (m.title != null && m.title.trim().length() > 0) ? m.title : stripArtist(trackName);
                     byte[] b = fetchArt(t);
-                    if (b != null) { writeBytes(PlayerService.artFile(getApplicationContext(), uri), b); ok = true; }
+                    if (b != null) {
+                        writeBytes(PlayerService.artFile(getApplicationContext(), uri), b);
+                        PlayerService.noArtFile(getApplicationContext(), uri).delete();
+                        hold[0] = b;
+                        ok = true;
+                    }
                 } catch (Throwable e) { }
                 final boolean fok = ok;
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
-                        if (fok) { toast("Album Art diunduh"); reloadMeta(); }
+                        if (fok) { toast("Album Art diunduh"); reloadMeta(); autoSaveToFile(uri, hold[0]); }
                         else { toast("Album Art tidak ditemukan"); showArtPane(); }
                     }
                 });
@@ -1269,12 +1411,309 @@ public class MainActivity extends Activity {
         startActivityForResult(i, 6);
     }
 
+    // ---- menulis gambar ke tag ID3 file MP3
+
+    static int syncsafe(byte[] b, int o) {
+        return ((b[o] & 0x7F) << 21) | ((b[o + 1] & 0x7F) << 14) | ((b[o + 2] & 0x7F) << 7) | (b[o + 3] & 0x7F);
+    }
+
+    static int be32(byte[] b, int o) {
+        return ((b[o] & 0xFF) << 24) | ((b[o + 1] & 0xFF) << 16) | ((b[o + 2] & 0xFF) << 8) | (b[o + 3] & 0xFF);
+    }
+
+    static void putBE32(ByteArrayOutputStream o, int v) {
+        o.write((v >> 24) & 0xFF); o.write((v >> 16) & 0xFF); o.write((v >> 8) & 0xFF); o.write(v & 0xFF);
+    }
+
+    static void putSyncsafe(ByteArrayOutputStream o, int v) {
+        o.write((v >> 21) & 0x7F); o.write((v >> 14) & 0x7F); o.write((v >> 7) & 0x7F); o.write(v & 0x7F);
+    }
+
+    static int readFully(InputStream in, byte[] b, int len) throws IOException {
+        int t = 0;
+        while (t < len) {
+            int n = in.read(b, t, len - t);
+            if (n <= 0) break;
+            t += n;
+        }
+        return t;
+    }
+
+    static byte[] deunsync(byte[] b) {
+        ByteArrayOutputStream o = new ByteArrayOutputStream(b.length);
+        for (int i = 0; i < b.length; i++) {
+            o.write(b[i]);
+            if ((b[i] & 0xFF) == 0xFF && i + 1 < b.length && b[i + 1] == 0) i++;
+        }
+        return o.toByteArray();
+    }
+
+    static boolean validId(byte[] b, int o, int n) {
+        for (int i = 0; i < n; i++) {
+            int c = b[o + i] & 0xFF;
+            if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
+        }
+        return true;
+    }
+
+    static String map22(String id) {
+        String[][] mp = {{"TT2", "TIT2"}, {"TP1", "TPE1"}, {"TP2", "TPE2"}, {"TAL", "TALB"}, {"TYE", "TYER"},
+                {"TCO", "TCON"}, {"TRK", "TRCK"}, {"TCM", "TCOM"}, {"COM", "COMM"}, {"ULT", "USLT"},
+                {"TXX", "TXXX"}, {"TPA", "TPOS"}};
+        for (String[] e : mp) if (e[0].equals(id)) return e[1];
+        return null;
+    }
+
+    static byte[] makeFrame(String id, byte[] src, int off, int size, int major, int f0, int f1) {
+        ByteArrayOutputStream o = new ByteArrayOutputStream(size + 10);
+        for (int i = 0; i < id.length(); i++) o.write(id.charAt(i));
+        if (major == 4) putSyncsafe(o, size); else putBE32(o, size);
+        o.write(f0);
+        o.write(f1);
+        o.write(src, off, size);
+        return o.toByteArray();
+    }
+
+    // ambil semua frame tag lama kecuali gambar (APIC)
+    static ArrayList<byte[]> parseFrames(byte[] body, int p, int major) {
+        ArrayList<byte[]> out = new ArrayList<byte[]>();
+        java.nio.charset.Charset cs = java.nio.charset.Charset.forName("ISO-8859-1");
+        if (major == 2) {
+            while (p + 6 <= body.length) {
+                if (!validId(body, p, 3)) break;
+                String id = new String(body, p, 3, cs);
+                int size = ((body[p + 3] & 0xFF) << 16) | ((body[p + 4] & 0xFF) << 8) | (body[p + 5] & 0xFF);
+                if (p + 6 + size > body.length) break;
+                String nid = map22(id);
+                if (nid != null) out.add(makeFrame(nid, body, p + 6, size, 3, 0, 0));
+                p += 6 + size;
+            }
+        } else {
+            while (p + 10 <= body.length) {
+                if (!validId(body, p, 4)) break;
+                String id = new String(body, p, 4, cs);
+                int size = (major == 4) ? syncsafe(body, p + 4) : be32(body, p + 4);
+                if (size < 0 || p + 10 + size > body.length) break;
+                if (!id.equals("APIC"))
+                    out.add(makeFrame(id, body, p + 10, size, major, body[p + 8] & 0xFF, body[p + 9] & 0xFF));
+                p += 10 + size;
+            }
+        }
+        return out;
+    }
+
+    void buildMp3(String srcUri, byte[] img, OutputStream out) throws Exception {
+        InputStream in = new java.io.BufferedInputStream(getContentResolver().openInputStream(Uri.parse(srcUri)), 65536);
+        byte[] head = new byte[10];
+        if (readFully(in, head, 10) < 10) throw new IOException("file kosong");
+        boolean hasTag = head[0] == 'I' && head[1] == 'D' && head[2] == '3';
+        boolean looksMp3 = hasTag || ((head[0] & 0xFF) == 0xFF && (head[1] & 0xE0) == 0xE0);
+        if (!looksMp3) throw new IOException("hanya untuk file MP3");
+        byte[] buf = new byte[65536];
+        int n;
+        if (!hasTag && img == null) {          // tidak ada tag dan tidak ada gambar baru: salin apa adanya
+            out.write(head);
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            out.flush();
+            in.close();
+            return;
+        }
+        int outMajor = 3;
+        ArrayList<byte[]> keep = new ArrayList<byte[]>();
+        byte[] leftover = null;
+        if (hasTag) {
+            int major = head[3] & 0xFF, flags = head[5] & 0xFF;
+            if (major < 2 || major > 4) throw new IOException("versi tag tidak didukung");
+            if (major == 4 && (flags & 0x80) != 0) throw new IOException("tag ID3 jenis ini belum didukung");
+            int size = syncsafe(head, 6);
+            if (size < 0 || size > 30 * 1024 * 1024) throw new IOException("tag terlalu besar");
+            byte[] body = new byte[size];
+            if (readFully(in, body, size) < size) throw new IOException("tag rusak");
+            if (major == 4 && (flags & 0x10) != 0) readFully(in, new byte[10], 10);   // footer
+            if (major == 3 && (flags & 0x80) != 0) body = deunsync(body);
+            int p = 0;
+            if ((flags & 0x40) != 0 && body.length >= 4) {
+                int ext = (major == 4) ? syncsafe(body, 0) : (be32(body, 0) + 4);
+                p = Math.max(0, Math.min(ext, body.length));
+            }
+            keep = parseFrames(body, p, major);
+            outMajor = (major == 2) ? 3 : major;
+        } else {
+            leftover = head;
+        }
+        byte[] apic = null;
+        if (img != null) {
+            ByteArrayOutputStream ad = new ByteArrayOutputStream();
+            ad.write(0);
+            byte[] mime = ((img[0] & 0xFF) == 0x89 ? "image/png" : "image/jpeg").getBytes("ISO-8859-1");
+            ad.write(mime, 0, mime.length);
+            ad.write(0);
+            ad.write(3);   // jenis: sampul depan
+            ad.write(0);   // deskripsi kosong
+            ad.write(img, 0, img.length);
+            apic = makeFrame("APIC", ad.toByteArray(), 0, ad.size(), outMajor, 0, 0);
+        }
+        int total = (apic == null) ? 0 : apic.length;
+        for (byte[] fr : keep) total += fr.length;
+        ByteArrayOutputStream hd = new ByteArrayOutputStream();
+        hd.write('I'); hd.write('D'); hd.write('3');
+        hd.write(outMajor); hd.write(0); hd.write(0);
+        putSyncsafe(hd, total);
+        out.write(hd.toByteArray());
+        for (byte[] fr : keep) out.write(fr);
+        if (apic != null) out.write(apic);
+        if (leftover != null) out.write(leftover);
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        out.flush();
+        in.close();
+    }
+
+    // tulis ulang MP3 dengan gambar baru (img == null berarti hapus gambar). Dibuat dulu di berkas sementara.
+    void rewriteMp3Art(String uriStr, byte[] img) throws Exception {
+        File tmp = new File(getCacheDir(), "tag_tmp.mp3");
+        try {
+            FileOutputStream fo = new FileOutputStream(tmp);
+            try { buildMp3(uriStr, img, fo); } finally { fo.close(); }
+            if (tmp.length() < 1024) throw new IOException("hasil tidak valid");
+            Uri target = Uri.parse(writeTarget(uriStr));
+            OutputStream o;
+            try {
+                o = getContentResolver().openOutputStream(target, "wt");
+            } catch (IllegalArgumentException | java.io.FileNotFoundException e) {
+                o = getContentResolver().openOutputStream(target, "w");
+            }
+            if (o == null) throw new IOException("tidak bisa menulis");
+            java.io.FileInputStream fi = new java.io.FileInputStream(tmp);
+            byte[] buf = new byte[65536];
+            int n;
+            try {
+                while ((n = fi.read(buf)) > 0) o.write(buf, 0, n);
+            } finally {
+                fi.close();
+                o.close();
+            }
+        } finally {
+            tmp.delete();
+        }
+    }
+
+    String writeTarget(String uriStr) {
+        return getSharedPreferences("lcg", MODE_PRIVATE).getString("wmap_" + PlayerService.md5(uriStr), uriStr);
+    }
+
+    // simpan otomatis ke file lagu; bila izin tulis belum ada, minta izinnya lalu ulangi
+    void autoSaveToFile(final String uriStr, final byte[] img) {
+        pendSaveUri = uriStr;
+        pendSaveImg = img;
+        final boolean isCur = uriStr.equals(curUri());
+        final boolean wasPlaying = isCur && s != null && s.isPlaying();
+        if (isCur && s != null) s.pause();   // hindari bentrok saat berkas ditulis ulang
+        new Thread(new Runnable() {
+            @Override public void run() {
+                Throwable err = null;
+                try { rewriteMp3Art(uriStr, img); } catch (Throwable e) { err = e; }
+                final Throwable fe = err;
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        PlayerService sv = PlayerService.inst;
+                        if (isCur && sv != null && uriStr.equals(curUri())) sv.reloadCurrent(wasPlaying);
+                        onAutoSaveDone(uriStr, img, fe);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    void onAutoSaveDone(String uriStr, byte[] img, Throwable e) {
+        if (e == null) {
+            if (img == null) {
+                try { PlayerService.noArtFile(this, uriStr).delete(); } catch (Throwable t) { }
+                reloadMeta();
+                toast("Gambar dihapus dari file lagu");
+            } else {
+                toast("Gambar tersimpan ke file lagu");
+            }
+            return;
+        }
+        Throwable root = e;
+        if (!(e instanceof SecurityException) && e.getCause() instanceof SecurityException) root = e.getCause();
+        if (root instanceof SecurityException) { askWriteAccess(uriStr, root); return; }
+        String msg = e.getMessage() == null ? "gagal" : e.getMessage();
+        toast("Tersimpan di aplikasi saja (" + msg + ")");
+    }
+
+    void askWriteAccess(final String uriStr, Throwable e) {
+        Uri u = Uri.parse(uriStr);
+        if ("media".equals(u.getAuthority())) {
+            try {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    android.app.PendingIntent pi = MediaStore.createWriteRequest(getContentResolver(),
+                            java.util.Collections.singletonList(u));
+                    startIntentSenderForResult(pi.getIntentSender(), 11, null, 0, 0, 0);
+                    return;
+                } else if (Build.VERSION.SDK_INT == 29 && e instanceof android.app.RecoverableSecurityException) {
+                    startIntentSenderForResult(((android.app.RecoverableSecurityException) e).getUserAction()
+                            .getActionIntent().getIntentSender(), 11, null, 0, 0, 0);
+                    return;
+                } else if (Build.VERSION.SDK_INT >= 23) {
+                    requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 3);
+                    return;
+                }
+            } catch (Throwable t) { }
+            toast("Tersimpan di aplikasi saja (izin tulis tidak tersedia)");
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Izin menyimpan ke file lagu")
+                .setMessage("Agar gambar tersimpan di file lagunya, pilih file lagu ini sekali lagi lalu izinkan.\n\n"
+                        + "Kalau dilewati, gambar tetap tersimpan di aplikasi.")
+                .setPositiveButton("Pilih file", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                        i.addCategory(Intent.CATEGORY_OPENABLE);
+                        i.setType("audio/*");
+                        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                        startActivityForResult(i, 10);
+                    }
+                })
+                .setNegativeButton("Nanti", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { toast("Tersimpan di aplikasi saja"); }
+                }).show();
+    }
+
+    // tombol Save: tulis gambar yang tampil sekarang ke file lagu
+    void artSaveToFile() {
+        String u = curUri();
+        if (u == null) { toast("Belum ada lagu"); return; }
+        byte[] img = null;
+        try {
+            File af = PlayerService.artFile(this, u);
+            if (af.exists()) {
+                img = readAll(new java.io.FileInputStream(af));
+            } else if (curArt != null) {
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                curArt.compress(Bitmap.CompressFormat.JPEG, 92, bo);
+                img = bo.toByteArray();
+            }
+        } catch (Throwable e) { }
+        if (img == null) { toast("Belum ada gambar untuk disimpan"); return; }
+        toast("Menyimpan ke file lagu\u2026");
+        autoSaveToFile(u, img);
+    }
+
+    // tombol Delete: hapus gambar (di aplikasi dan di file lagu, otomatis)
     void artDelete() {
         String u = curUri();
         if (u == null) return;
-        File f = PlayerService.artFile(this, u);
-        if (f.exists()) { f.delete(); toast("Gambar kustom dihapus"); reloadMeta(); }
-        else toast("Tidak ada gambar kustom (gambar bawaan lagu tidak dihapus)");
+        try {
+            File f = PlayerService.artFile(this, u);
+            if (f.exists()) f.delete();
+            writeBytes(PlayerService.noArtFile(this, u), new byte[]{1});
+        } catch (Throwable e) { }
+        toast("Menghapus gambar\u2026");
+        reloadMeta();
+        autoSaveToFile(u, null);
     }
 
     // ================================================================ jaringan & berkas
@@ -1587,6 +2026,10 @@ public class MainActivity extends Activity {
         if (req == 2) {
             if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) scanAll();
             else toast("Izin akses musik ditolak");
+        } else if (req == 3) {
+            if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED && pendSaveUri != null)
+                autoSaveToFile(pendSaveUri, pendSaveImg);
+            else toast("Izin tulis ditolak: gambar tersimpan di aplikasi saja");
         }
     }
 
@@ -1641,6 +2084,11 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == 11) {   // izin tulis dari sistem (MediaStore)
+            if (res == RESULT_OK && pendSaveUri != null) autoSaveToFile(pendSaveUri, pendSaveImg);
+            else toast("Izin tulis ditolak: gambar tersimpan di aplikasi saja");
+            return;
+        }
         if (res != RESULT_OK || data == null) return;
         if (req == 1) {
             final ArrayList<Uri> uris = new ArrayList<Uri>();
@@ -1690,8 +2138,11 @@ public class MainActivity extends Activity {
                 FileOutputStream fo = new FileOutputStream(f);
                 bm.compress(Bitmap.CompressFormat.JPEG, 90, fo);
                 fo.close();
+                PlayerService.noArtFile(this, cu).delete();
+                byte[] saved = readAll(new java.io.FileInputStream(f));
                 toast("Gambar disisipkan");
                 reloadMeta();
+                autoSaveToFile(cu, saved);
             } catch (Throwable e) {
                 toast("Gagal menyisipkan gambar");
             }
@@ -1701,6 +2152,18 @@ public class MainActivity extends Activity {
                 curArt.compress(Bitmap.CompressFormat.JPEG, 92, bo);
                 writeUri(data.getData(), bo.toByteArray());
             }
+        } else if (req == 7) {        } else if (req == 10) {                      // pilih ulang file lagu untuk izin tulis
+            Uri picked = data.getData();
+            if (picked == null || pendSaveUri == null) return;
+            try {
+                getContentResolver().takePersistableUriPermission(picked,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            } catch (Throwable e) { }
+            String a = queryName(Uri.parse(pendSaveUri)), b = queryName(picked);
+            if (a != null && b != null && !a.equals(b)) { toast("Pilih file lagu yang sama: " + a); return; }
+            getSharedPreferences("lcg", MODE_PRIVATE).edit()
+                    .putString("wmap_" + PlayerService.md5(pendSaveUri), picked.toString()).apply();
+            autoSaveToFile(pendSaveUri, pendSaveImg);
         } else if (req == 7) {                       // simpan skin ke file
             if (data.getData() != null && pendingSkinJson != null) {
                 try { writeUri(data.getData(), pendingSkinJson.getBytes("UTF-8")); } catch (Throwable e) { }

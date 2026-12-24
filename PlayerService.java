@@ -67,6 +67,17 @@ public class PlayerService extends Service {
         return new File(new File(c.getFilesDir(), "art"), md5(uri) + ".jpg");
     }
 
+    public static File noArtFile(Context c, String uri) {
+        return new File(new File(c.getFilesDir(), "art"), md5(uri) + ".none");
+    }
+
+    // muat ulang lagu yang sedang aktif (mis. setelah berkasnya ditulis ulang), lanjut di posisi yang sama
+    public void reloadCurrent(boolean play) {
+        if (list.isEmpty()) return;
+        seekOnPrepared = pos();
+        load(index, play);
+    }
+
     public void refreshMeta() {
         if (list.isEmpty() || index >= list.size()) return;
         fetchMeta(list.get(index).uri, ++loadId);
@@ -94,6 +105,7 @@ public class PlayerService extends Service {
     private String metaTitle, metaArtist;
     private Bitmap metaArt;
     private int loadId = 0;
+    private int seekOnPrepared = 0;
 
     private final Runnable sleepRun = new Runnable() {
         @Override public void run() { sleepEnd = 0; pause(); }
@@ -264,6 +276,10 @@ public class PlayerService extends Service {
                     if (x != mp) return;
                     prepared = true;
                     errCount = 0;
+                    if (seekOnPrepared > 0) {
+                        try { x.seekTo(seekOnPrepared); } catch (Throwable t) { }
+                        seekOnPrepared = 0;
+                    }
                     setupEffects();
                     if (wantPlay) startPlay(); else notifyState();
                 }
@@ -478,6 +494,7 @@ public class PlayerService extends Service {
                         if (cb != null) bm = cb;
                     }
                 } catch (Throwable e) { }
+                try { if (noArtFile(getApplicationContext(), uri).exists()) bm = null; } catch (Throwable e) { }
                 final String ft = t, fa = a;
                 final Bitmap fb = bm;
                 h.post(new Runnable() {
