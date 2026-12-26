@@ -173,7 +173,7 @@ public class MainActivity extends Activity {
     final Handler h = new Handler(Looper.getMainLooper());
     AudioManager am;
 
-    TextView tvTime, tvVol, tvBitrate, tvArtist, tvTitle, tvNext, tvTrack, tvHeader, tvTimer;
+    TextView tvTime, tvElapsed, tvTotal, tvVol, tvBitrate, tvArtist, tvTitle, tvNext, tvTrack, tvHeader, tvTimer;
     TransportIcon btnPlay;
     ImageView art, artBig;
     WaveView waveView;
@@ -190,6 +190,9 @@ public class MainActivity extends Activity {
     final ArrayList<String> lyL = new ArrayList<String>();
     final ArrayList<TextView> lyViews = new ArrayList<TextView>();
     boolean lySynced;
+    boolean skinRandom = false;         // ganti skin otomatis tiap lagu berganti
+    String lastTrackUri;
+    final java.util.Random rnd = new java.util.Random();
     String lyRaw, lyUri, pendingSkinJson;
     String pendSaveUri;      // lagu yang sedang disimpan ke file (untuk ulang setelah izin)
     byte[] pendSaveImg;
@@ -209,6 +212,7 @@ public class MainActivity extends Activity {
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         applyColors(SKINS.get(0).c);
         lyRun = getSharedPreferences("lcg", MODE_PRIVATE).getBoolean("ly_run", true);
+        skinRandom = getSharedPreferences("lcg", MODE_PRIVATE).getBoolean("skin_random", false);
         try {
             String j = getSharedPreferences("lcg", MODE_PRIVATE).getString("skin_cur", null);
             if (j != null) applyColors(skinFrom(new JSONObject(j)).c);
@@ -454,13 +458,25 @@ public class MainActivity extends Activity {
 
         // baris A: sisa waktu + gelombang
         LinearLayout rowA = new LinearLayout(this);
-        tvTime = txt("-0:00", 20, true);
+        // kotak waktu bertumpuk: waktu maju (atas), sisa waktu mundur (tengah), panjang lagu (bawah)
+        LinearLayout timeBox = new LinearLayout(this);
+        timeBox.setOrientation(LinearLayout.VERTICAL);
+        timeBox.setGravity(Gravity.CENTER);
+        timeBox.setBackground(box(PANEL, STROKE, 12, 2));
+        tvElapsed = txt("0:00", 16, true);
+        tvElapsed.setTextColor(HILITE);
+        tvElapsed.setGravity(Gravity.CENTER);
+        timeBox.addView(tvElapsed, new LinearLayout.LayoutParams(-1, -2));
+        tvTime = txt("-0:00", 16, true);
         tvTime.setGravity(Gravity.CENTER);
-        tvTime.setBackground(box(PANEL, STROKE, 12, 2));
-        rowA.addView(tvTime, new LinearLayout.LayoutParams(0, dp(40), 0.43f));
+        timeBox.addView(tvTime, new LinearLayout.LayoutParams(-1, -2));
+        tvTotal = txt("Total 0:00", 12, false);
+        tvTotal.setGravity(Gravity.CENTER);
+        timeBox.addView(tvTotal, new LinearLayout.LayoutParams(-1, -2));
+        rowA.addView(timeBox, new LinearLayout.LayoutParams(0, dp(62), 0.43f));
         waveView = new WaveView(this);
         waveView.setBackground(box(WAVEBG, STROKE, 12, 2));
-        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(0, dp(40), 0.57f);
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(0, dp(62), 0.57f);
         wl.leftMargin = dp(10);
         rowA.addView(waveView, wl);
         body.addView(rowA, lp(-1, -2, 0, 0, 0, 8));
@@ -524,7 +540,10 @@ public class MainActivity extends Activity {
         seek.getProgressDrawable().setColorFilter(VOLOFF, PorterDuff.Mode.SRC_IN);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int p, boolean user) {
-                if (user && s != null) tvTime.setText("-" + fmt(Math.max(0, s.dur() - p)));
+                if (user && s != null) {
+                    tvTime.setText("-" + fmt(Math.max(0, s.dur() - p)));
+                    tvElapsed.setText(fmt(p));
+                }
             }
             @Override public void onStartTrackingTouch(SeekBar sb) { dragging = true; }
             @Override public void onStopTrackingTouch(SeekBar sb) {
@@ -734,15 +753,21 @@ public class MainActivity extends Activity {
         }
         if (s.version != lastVersion) {
             lastVersion = s.version;
+            String cu = curUri();
+            boolean trackChanged = lastTrackUri != null && cu != null && !cu.equals(lastTrackUri);
+            lastTrackUri = cu;
             onTrackChanged();
             refreshRows();
+            if (trackChanged && skinRandom) randomSkin();
         }
         btnPlay.setType(s.isPlaying() ? TransportIcon.PAUSE : TransportIcon.PLAY);
         int d = s.dur(), p = s.pos();
+        tvTotal.setText("Total " + fmt(d));
         if (!dragging) {
             seek.setMax(Math.max(d, 1));
             seek.setProgress(p);
             tvTime.setText("-" + fmt(Math.max(0, d - p)));
+            tvElapsed.setText(fmt(p));
         }
         int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
         int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
@@ -1785,7 +1810,28 @@ public class MainActivity extends Activity {
         } catch (Throwable e) { }
     }
 
-    void useSkin(Skin k) {
+    void useSkin(Skin k) { useSkin(k, false); }
+
+    void toggleSkinRandom() {
+        skinRandom = !skinRandom;
+        getSharedPreferences("lcg", MODE_PRIVATE).edit().putBoolean("skin_random", skinRandom).apply();
+        toast(skinRandom ? "Skin Random ON: skin berganti setiap lagu berganti" : "Skin Random OFF");
+    }
+
+    void randomSkin() {
+        ArrayList<Skin> all = new ArrayList<Skin>(SKINS);
+        all.addAll(loadCustomSkins());
+        if (all.size() < 2) return;
+        int[] cc = currentColors();
+        Skin pick = null;
+        for (int tries = 0; tries < 20; tries++) {
+            Skin k = all.get(rnd.nextInt(all.size()));
+            if (!java.util.Arrays.equals(k.c, cc)) { pick = k; break; }
+        }
+        if (pick != null) useSkin(pick, true);
+    }
+
+    void useSkin(Skin k, boolean quiet) {
         applyColors(k.c);
         try {
             getSharedPreferences("lcg", MODE_PRIVATE).edit().putString("skin_cur", skinJson(k)).apply();
@@ -1793,7 +1839,7 @@ public class MainActivity extends Activity {
         buildUi();
         lastVersion = -1;
         refresh();
-        toast("Skin: " + k.name);
+        if (!quiet) toast("Skin: " + k.name);
     }
 
     void nextSkin() {
@@ -1810,6 +1856,8 @@ public class MainActivity extends Activity {
     void skinDialog() {
         final ArrayList<Skin> pick = new ArrayList<Skin>();
         final ArrayList<String> labels = new ArrayList<String>();
+        pick.add(null);
+        labels.add("Skin Random: " + (skinRandom ? "ON \u2713 (ketuk untuk OFF)" : "OFF (ketuk untuk ON)"));
         for (Skin k : SKINS) { pick.add(k); labels.add("[" + k.group + "]  " + k.name); }
         for (Skin k : loadCustomSkins()) { pick.add(k); labels.add("[Saya]  " + k.name); }
         final int count = pick.size();
@@ -1819,7 +1867,8 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Skin")
                 .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
-                        if (w < count) useSkin(pick.get(w));
+                        if (w == 0) toggleSkinRandom();
+                        else if (w < count) useSkin(pick.get(w));
                         else if (w == count) saveAsSkinDialog();
                         else if (w == count + 1) {
                             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
