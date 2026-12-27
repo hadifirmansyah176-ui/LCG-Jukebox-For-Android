@@ -470,7 +470,7 @@ public class MainActivity extends Activity {
         tvTime = txt("-0:00", 16, true);
         tvTime.setGravity(Gravity.CENTER);
         timeBox.addView(tvTime, new LinearLayout.LayoutParams(-1, -2));
-        tvTotal = txt("Total 0:00", 12, false);
+        tvTotal = txt("0:00", 12, false);
         tvTotal.setGravity(Gravity.CENTER);
         timeBox.addView(tvTotal, new LinearLayout.LayoutParams(-1, -2));
         rowA.addView(timeBox, new LinearLayout.LayoutParams(0, dp(62), 0.43f));
@@ -762,7 +762,7 @@ public class MainActivity extends Activity {
         }
         btnPlay.setType(s.isPlaying() ? TransportIcon.PAUSE : TransportIcon.PLAY);
         int d = s.dur(), p = s.pos();
-        tvTotal.setText("Total " + fmt(d));
+        tvTotal.setText(fmt(d));
         if (!dragging) {
             seek.setMax(Math.max(d, 1));
             seek.setProgress(p);
