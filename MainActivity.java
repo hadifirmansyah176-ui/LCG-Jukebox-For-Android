@@ -292,6 +292,21 @@ public class MainActivity extends Activity {
         return p;
     }
 
+    // satu baris waktu: angka selalu di tengah; tanda "-" menggantung di kiri angka agar semua angka rata
+    LinearLayout timeRow(TextView digits, String lead) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView left = txt(lead, 17, true);
+        left.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        left.setIncludeFontPadding(false);
+        row.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
+        digits.setGravity(Gravity.CENTER);
+        row.addView(digits, new LinearLayout.LayoutParams(-2, -2));
+        row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        return row;
+    }
+
     TextView barBtn(String t, View.OnClickListener c) {
         TextView x = txt(t, 26, true);
         x.setTextColor(BAR_TXT);
@@ -463,23 +478,23 @@ public class MainActivity extends Activity {
         timeBox.setOrientation(LinearLayout.VERTICAL);
         timeBox.setGravity(Gravity.CENTER);
         timeBox.setBackground(box(PANEL, STROKE, 12, 2));
-        tvElapsed = txt("0:00", 15, true);
+        tvElapsed = txt("0:00", 17, true);
         tvElapsed.setTextColor(HILITE);
         tvElapsed.setGravity(Gravity.CENTER);
-        timeBox.addView(tvElapsed, new LinearLayout.LayoutParams(-1, -2));
-        tvTime = txt("-0:00", 15, true);
+        timeBox.addView(timeRow(tvElapsed, ""), new LinearLayout.LayoutParams(-1, 0, 1f));
+        tvTime = txt("0:00", 17, true);
         tvTime.setGravity(Gravity.CENTER);
-        timeBox.addView(tvTime, new LinearLayout.LayoutParams(-1, -2));
-        tvTotal = txt("0:00", 15, true);
+        timeBox.addView(timeRow(tvTime, "-"), new LinearLayout.LayoutParams(-1, 0, 1f));
+        tvTotal = txt("0:00", 17, true);
         tvTotal.setGravity(Gravity.CENTER);
-        timeBox.addView(tvTotal, new LinearLayout.LayoutParams(-1, -2));
+        timeBox.addView(timeRow(tvTotal, ""), new LinearLayout.LayoutParams(-1, 0, 1f));
         tvElapsed.setIncludeFontPadding(false);
         tvTime.setIncludeFontPadding(false);
         tvTotal.setIncludeFontPadding(false);
-        rowA.addView(timeBox, new LinearLayout.LayoutParams(0, dp(64), 0.43f));
+        rowA.addView(timeBox, new LinearLayout.LayoutParams(0, dp(76), 0.45f));
         waveView = new WaveView(this);
         waveView.setBackground(box(WAVEBG, STROKE, 12, 2));
-        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(0, dp(64), 0.57f);
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(0, dp(76), 0.55f);
         wl.leftMargin = dp(10);
         rowA.addView(waveView, wl);
         body.addView(rowA, lp(-1, -2, 0, 0, 0, 8));
@@ -544,7 +559,7 @@ public class MainActivity extends Activity {
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int p, boolean user) {
                 if (user && s != null) {
-                    tvTime.setText("-" + fmt(Math.max(0, s.dur() - p)));
+                    tvTime.setText(fmt(Math.max(0, s.dur() - p)));
                     tvElapsed.setText(fmt(p));
                 }
             }
@@ -769,7 +784,7 @@ public class MainActivity extends Activity {
         if (!dragging) {
             seek.setMax(Math.max(d, 1));
             seek.setProgress(p);
-            tvTime.setText("-" + fmt(Math.max(0, d - p)));
+            tvTime.setText(fmt(Math.max(0, d - p)));
             tvElapsed.setText(fmt(p));
         }
         int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
