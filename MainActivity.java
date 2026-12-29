@@ -260,8 +260,8 @@ public class MainActivity extends Activity {
     final Runnable waveTick = new Runnable() {
         @Override public void run() {
             PlayerService sv = PlayerService.inst;
-            waveView.setData(sv != null ? sv.wave : null);
-            h.postDelayed(this, 90);
+            waveView.setData(sv != null ? sv.fft : null);
+            h.postDelayed(this, 60);
         }
     };
 
@@ -335,6 +335,30 @@ public class MainActivity extends Activity {
             p.setMargins(dp(2), 0, dp(2), 0);
             r.addView(t, p);
         }
+        return r;
+    }
+
+    // tombol ACAK/BOOST ukuran kecil + titik status di sebelahnya
+    View compactToggle(String label, final boolean isShuffle, int widthDp) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = txt(label, 12, true);
+        t.setTextColor(BTN_TXT);
+        t.setGravity(Gravity.CENTER);
+        t.setIncludeFontPadding(false);
+        t.setBackground(box(BTN, BTN_STROKE, 8, 2));
+        Dot d = new Dot(this);
+        if (isShuffle) dotShuffle = d; else dotBoost = d;
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (s == null) return;
+                if (isShuffle) s.setShuffle(!s.shuffle); else s.setBoost(!s.boost);
+                lastVersion = -1;
+                refresh();
+            }
+        });
+        r.addView(t, new LinearLayout.LayoutParams(dp(widthDp), dp(26)));
+        r.addView(d, lp(dp(18), dp(18), 6, 0, 0, 0));
         return r;
     }
 
@@ -471,37 +495,15 @@ public class MainActivity extends Activity {
         body.setPadding(dp(10), dp(8), dp(10), dp(6));
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        // baris A: sisa waktu + gelombang
-        LinearLayout rowA = new LinearLayout(this);
-        // kotak waktu bertumpuk: waktu maju (atas), sisa waktu mundur (tengah), panjang lagu (bawah)
-        LinearLayout timeBox = new LinearLayout(this);
-        timeBox.setOrientation(LinearLayout.VERTICAL);
-        timeBox.setGravity(Gravity.CENTER);
-        timeBox.setBackground(box(PANEL, STROKE, 12, 2));
-        tvElapsed = txt("0:00", 17, true);
-        tvElapsed.setTextColor(HILITE);
-        tvElapsed.setGravity(Gravity.CENTER);
-        timeBox.addView(timeRow(tvElapsed, ""), new LinearLayout.LayoutParams(-1, 0, 1f));
-        tvTime = txt("0:00", 17, true);
-        tvTime.setGravity(Gravity.CENTER);
-        timeBox.addView(timeRow(tvTime, "-"), new LinearLayout.LayoutParams(-1, 0, 1f));
-        tvTotal = txt("0:00", 17, true);
-        tvTotal.setGravity(Gravity.CENTER);
-        timeBox.addView(timeRow(tvTotal, ""), new LinearLayout.LayoutParams(-1, 0, 1f));
-        tvElapsed.setIncludeFontPadding(false);
-        tvTime.setIncludeFontPadding(false);
-        tvTotal.setIncludeFontPadding(false);
-        rowA.addView(timeBox, new LinearLayout.LayoutParams(0, dp(76), 0.45f));
+        // blok atas (susunan baru): kiri = gambar album, waktu, ACAK/BOOST; kanan = visualizer, volume
+        FrameLayout top = new FrameLayout(this);
+        int sw = (int) (getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density);
+        int vizW = Math.max(120, Math.min(182, sw - 20 - 150 - 6));
+
         waveView = new WaveView(this);
         waveView.setBackground(box(WAVEBG, STROKE, 12, 2));
-        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(0, dp(76), 0.55f);
-        wl.leftMargin = dp(10);
-        rowA.addView(waveView, wl);
-        body.addView(rowA, lp(-1, -2, 0, 0, 0, 8));
+        top.addView(waveView, new FrameLayout.LayoutParams(dp(vizW), dp(76), Gravity.END | Gravity.TOP));
 
-        // baris B: gambar album, ACAK/BOOST, bar volume, tombol volume
-        LinearLayout rowB = new LinearLayout(this);
-        rowB.setGravity(Gravity.CENTER_VERTICAL);
         art = new ImageView(this);
         art.setScaleType(ImageView.ScaleType.FIT_CENTER);
         art.setPadding(dp(3), dp(3), dp(3), dp(3));
@@ -509,30 +511,68 @@ public class MainActivity extends Activity {
         art.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { setPane(pane == 2 ? 0 : 2); }
         });
-        rowB.addView(art, new LinearLayout.LayoutParams(dp(84), dp(80)));
+        FrameLayout.LayoutParams al = new FrameLayout.LayoutParams(dp(120), dp(116), Gravity.START | Gravity.TOP);
+        al.leftMargin = dp(12);
+        al.topMargin = dp(3);
+        top.addView(art, al);
 
-        LinearLayout mid = new LinearLayout(this);
-        mid.setOrientation(LinearLayout.VERTICAL);
-        mid.setGravity(Gravity.CENTER_HORIZONTAL);
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
+        // waktu dalam satu baris: maju | sisa | panjang lagu
+        LinearLayout timeBox = new LinearLayout(this);
+        timeBox.setOrientation(LinearLayout.HORIZONTAL);
+        timeBox.setGravity(Gravity.CENTER_VERTICAL);
+        timeBox.setPadding(dp(4), 0, dp(4), 0);
+        timeBox.setBackground(box(PANEL, STROKE, 12, 2));
+        tvElapsed = txt("0:00", 15, true);
+        tvElapsed.setTextColor(HILITE);
+        tvTime = txt("-0:00", 15, true);
+        tvTotal = txt("0:00", 15, true);
+        for (TextView t : new TextView[]{tvElapsed, tvTime, tvTotal}) {
+            t.setGravity(Gravity.CENTER);
+            t.setSingleLine(true);
+            t.setIncludeFontPadding(false);
+            timeBox.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(dp(148), dp(26), Gravity.START | Gravity.TOP);
+        tl.topMargin = dp(123);
+        top.addView(timeBox, tl);
+
+        // ACAK dan BOOST berdampingan di bawah waktu
+        FrameLayout.LayoutParams acl = new FrameLayout.LayoutParams(-2, dp(26), Gravity.START | Gravity.TOP);
+        acl.leftMargin = dp(2);
+        acl.topMargin = dp(162);
+        top.addView(compactToggle("ACAK", true, 71), acl);
+        FrameLayout.LayoutParams bol = new FrameLayout.LayoutParams(-2, dp(26), Gravity.START | Gravity.TOP);
+        bol.leftMargin = dp(106);
+        bol.topMargin = dp(162);
+        top.addView(compactToggle("BOOST", false, 68), bol);
+
+        // volume: angka di atas bar, tombol di kanannya
+        LinearLayout volBox = new LinearLayout(this);
+        volBox.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout barsCol = new LinearLayout(this);
+        barsCol.setOrientation(LinearLayout.VERTICAL);
+        barsCol.setGravity(Gravity.CENTER_HORIZONTAL);
         tvVol = txt("0", 22, true);
         tvVol.setGravity(Gravity.CENTER);
-        col.addView(tvVol, new LinearLayout.LayoutParams(dp(90), -2));
-        col.addView(toggleRow("ACAK", true), lp(-2, -2, 0, 4, 0, 0));
-        col.addView(toggleRow("BOOST", false), lp(-2, -2, 0, 8, 0, 0));
-        mid.addView(col, new LinearLayout.LayoutParams(-2, -2));
-        rowB.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
-
+        tvVol.setIncludeFontPadding(false);
+        barsCol.addView(tvVol, new LinearLayout.LayoutParams(-2, dp(26)));
         volView = new VolView(this);
-        rowB.addView(volView, new LinearLayout.LayoutParams(dp(34), dp(80)));
-
+        barsCol.addView(volView, new LinearLayout.LayoutParams(dp(34), dp(79)));
+        volBox.addView(barsCol, new LinearLayout.LayoutParams(-2, -2));
         LinearLayout vb = new LinearLayout(this);
         vb.setOrientation(LinearLayout.VERTICAL);
         vb.addView(volButton(true), new LinearLayout.LayoutParams(dp(38), dp(38)));
         vb.addView(volButton(false), lp(dp(38), dp(38), 0, 4, 0, 0));
-        rowB.addView(vb, lp(-2, -2, 8, 0, 0, 0));
-        body.addView(rowB, lp(-1, -2, 0, 0, 0, 8));
+        LinearLayout.LayoutParams vbl = new LinearLayout.LayoutParams(-2, -2);
+        vbl.leftMargin = dp(12);
+        vbl.topMargin = dp(26);
+        volBox.addView(vb, vbl);
+        FrameLayout.LayoutParams vgl = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.TOP);
+        vgl.topMargin = dp(83);
+        top.addView(volBox, vgl);
+
+        body.addView(top, lp(-1, dp(188), 0, 0, 0, 8));
+
 
         // info lagu
         LinearLayout info = new LinearLayout(this);
@@ -559,7 +599,7 @@ public class MainActivity extends Activity {
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int p, boolean user) {
                 if (user && s != null) {
-                    tvTime.setText(fmt(Math.max(0, s.dur() - p)));
+                    tvTime.setText("-" + fmt(Math.max(0, s.dur() - p)));
                     tvElapsed.setText(fmt(p));
                 }
             }
@@ -784,7 +824,7 @@ public class MainActivity extends Activity {
         if (!dragging) {
             seek.setMax(Math.max(d, 1));
             seek.setProgress(p);
-            tvTime.setText(fmt(Math.max(0, d - p)));
+            tvTime.setText("-" + fmt(Math.max(0, d - p)));
             tvElapsed.setText(fmt(p));
         }
         int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
@@ -2327,33 +2367,78 @@ public class MainActivity extends Activity {
 
     // ================================================================ tampilan khusus
 
+    // visualizer spektrum ala Winamp: batang bertingkat hijau-ke-kuning dengan penanda puncak yang turun pelan
     static class WaveView extends View {
-        final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
-        byte[] d;
+        static final int N = 24;
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final float[] cur = new float[N], peak = new float[N];
 
         WaveView(Context c) {
             super(c);
-            line.setStyle(Paint.Style.STROKE);
-            line.setStrokeWidth(2f * c.getResources().getDisplayMetrics().density);
+            p.setStyle(Paint.Style.FILL);
         }
 
-        void setData(byte[] w) { d = w; invalidate(); }
+        static int mix(int a, int b, float t) {
+            int r = (int) (((a >> 16) & 0xFF) * (1 - t) + ((b >> 16) & 0xFF) * t);
+            int g = (int) (((a >> 8) & 0xFF) * (1 - t) + ((b >> 8) & 0xFF) * t);
+            int bl = (int) ((a & 0xFF) * (1 - t) + (b & 0xFF) * t);
+            return 0xFF000000 | (r << 16) | (g << 8) | bl;
+        }
+
+        void setData(byte[] fft) {
+            float[] tgt = new float[N];
+            if (fft != null && fft.length >= 8) {
+                int bins = fft.length / 2 - 1;      // pasangan (real, imajiner) mulai indeks 2
+                for (int i = 0; i < N; i++) {
+                    int lo = Math.max(1, (int) Math.pow(bins, (double) i / N));
+                    int hi = (int) Math.pow(bins, (double) (i + 1) / N);
+                    if (hi <= lo) hi = lo + 1;
+                    if (hi > bins + 1) hi = bins + 1;
+                    float mx = 0;
+                    for (int k = lo; k < hi; k++) {
+                        int idx = 2 * k;
+                        if (idx + 1 >= fft.length) break;
+                        float mag = (float) Math.hypot(fft[idx], fft[idx + 1]);
+                        if (mag > mx) mx = mag;
+                    }
+                    float v = (float) Math.sqrt(mx / 100f) * (1f + i * 0.05f);
+                    tgt[i] = Math.min(1f, v);
+                }
+            }
+            for (int i = 0; i < N; i++) {
+                cur[i] = Math.max(tgt[i], cur[i] - 0.09f);     // naik cepat, turun pelan
+                peak[i] = Math.max(cur[i], peak[i] - 0.03f);   // puncak turun lebih pelan
+            }
+            invalidate();
+        }
 
         @Override protected void onDraw(Canvas c) {
-            line.setColor(WAVELINE);
-            float w = getWidth(), hh = getHeight(), pad = 10 * getResources().getDisplayMetrics().density;
-            if (d == null || d.length < 2) {
-                c.drawLine(pad, hh / 2, w - pad, hh / 2, line);
-                return;
+            float d = getResources().getDisplayMetrics().density;
+            float w = getWidth(), hh = getHeight();
+            float padX = 10 * d, padY = 7 * d, segH = 3 * d, gap = 1 * d;
+            int rows = Math.max(1, (int) ((hh - 2 * padY + gap) / (segH + gap)));
+            float bw = (w - 2 * padX) / N, bgap = Math.max(1.5f * d, bw * 0.2f);
+            for (int i = 0; i < N; i++) {
+                float x0 = padX + i * bw + bgap / 2f, x1 = padX + (i + 1) * bw - bgap / 2f;
+                int lit = Math.round(cur[i] * rows);
+                for (int r = 0; r < rows; r++) {
+                    float yb = hh - padY - r * (segH + gap), yt = yb - segH;
+                    if (r < lit) {
+                        p.setColor(mix(WAVELINE, HILITE, rows > 1 ? (float) r / (rows - 1) : 0f));
+                    } else if (r == 0) {
+                        p.setColor((WAVELINE & 0x00FFFFFF) | 0x55000000);   // dasar redup saat sepi
+                    } else {
+                        break;
+                    }
+                    c.drawRect(x0, yt, x1, yb, p);
+                }
+                int pr = Math.round(peak[i] * rows) - 1;                  // penanda puncak
+                if (pr >= lit && pr < rows && pr > 0) {
+                    float yb = hh - padY - pr * (segH + gap);
+                    p.setColor(BAR_TXT);
+                    c.drawRect(x0, yb - segH, x1, yb, p);
+                }
             }
-            Path p = new Path();
-            int n = d.length;
-            for (int i = 0; i < n; i++) {
-                float x = pad + (w - 2 * pad) * i / (n - 1);
-                float y = hh / 2 + (((d[i] & 0xFF) - 128) / 128f) * (hh / 2 - pad / 2);
-                if (i == 0) p.moveTo(x, y); else p.lineTo(x, y);
-            }
-            c.drawPath(p, line);
         }
     }
 
