@@ -88,7 +88,8 @@ public class PlayerService extends Service {
     public int version = 0;                 // naik setiap lagu/daftar berubah
     public int nextIdx = 0;                 // lagu berikutnya (sudah dipilih, juga saat acak)
     public boolean shuffle = false, boost = false, prepared = false;
-    public volatile byte[] wave = null;     // data gelombang untuk tampilan
+    public volatile byte[] wave = null;     // data gelombang (tidak dipakai lagi)
+    public volatile byte[] fft = null;      // data spektrum untuk visualizer ala Winamp
 
     private MediaPlayer mp;
     private LoudnessEnhancer enhancer;
@@ -351,11 +352,12 @@ public class PlayerService extends Service {
             if (Build.VERSION.SDK_INT < 23
                     || checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 Visualizer v = new Visualizer(mp.getAudioSessionId());
-                v.setCaptureSize(Visualizer.getCaptureSizeRange()[0]);
+                int[] rg = Visualizer.getCaptureSizeRange();
+                v.setCaptureSize(Math.max(rg[0], Math.min(512, rg[1])));
                 v.setDataCaptureListener(new Visualizer.OnDataCaptureListener() {
-                    @Override public void onWaveFormDataCapture(Visualizer vz, byte[] w, int rate) { wave = w.clone(); }
-                    @Override public void onFftDataCapture(Visualizer vz, byte[] f, int rate) { }
-                }, Visualizer.getMaxCaptureRate() / 2, true, false);
+                    @Override public void onWaveFormDataCapture(Visualizer vz, byte[] w, int rate) { }
+                    @Override public void onFftDataCapture(Visualizer vz, byte[] f, int rate) { fft = f.clone(); }
+                }, Visualizer.getMaxCaptureRate(), false, true);
                 v.setEnabled(true);
                 viz = v;
             }
@@ -366,6 +368,7 @@ public class PlayerService extends Service {
         try { if (viz != null) { viz.setEnabled(false); viz.release(); } } catch (Throwable t) { }
         viz = null;
         wave = null;
+        fft = null;
         try { if (enhancer != null) enhancer.release(); } catch (Throwable t) { }
         enhancer = null;
         MediaPlayer old = mp;
@@ -388,6 +391,7 @@ public class PlayerService extends Service {
         try { if (mp != null && prepared && mp.isPlaying()) mp.pause(); } catch (Throwable t) { }
         wantPlay = false;
         wave = null;
+        fft = null;
         notifyState();
     }
 
